@@ -1,0 +1,73 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": [
+      "dom",
+      "dom.iterable",
+      "esnext"
+    ],
+    "allowJs": true,
+    "skipLibCheck": true,
+    "strict": true,
+    "noEmit": true,
+    "esModuleInterop": true,
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "jsx": "react-jsx",
+    "incremental": true,
+    "plugins": [
+      {
+        "name": "next"
+      }
+    ],
+    "paths": {
+      "@/*": [
+        "./*"
+      ]
+    }
+  },
+  "include": [
+    "next-env.d.ts",
+    "**/*.ts",
+    "**/*.tsx",
+    ".next/types/**/*.ts",
+    ".next/dev/types/**/*.ts",
+    ".next-staging/types/**/*.ts",
+    ".next-staging/dev/types/**/*.ts",
+    ".next-update/types/**/*.ts",
+    ".next-update/dev/types/**/*.ts",
+    ".next-shot/types/**/*.ts",
+    ".next-shot/dev/types/**/*.ts",
+    ".next-loras/types/**/*.ts",
+    ".next-loras/dev/types/**/*.ts",
+    ".next-longscene/types/**/*.ts",
+    ".next-longscene/dev/types/**/*.ts",
+    ".next-audio/types/**/*.ts",
+    ".next-audio/dev/types/**/*.ts",
+    ".next-lora-toggle/types/**/*.ts",
+    ".next-lora-toggle/dev/types/**/*.ts",
+    ".next-cinema/types/**/*.ts",
+    ".next-cinema/dev/types/**/*.ts",
+    ".next-lora-metadata/types/**/*.ts",
+    ".next-lora-metadata/dev/types/**/*.ts",
+    ".next-cinema-workspace/types/**/*.ts",
+    ".next-cinema-workspace/dev/types/**/*.ts",
+    ".next-image-edit/types/**/*.ts",
+    ".next-image-edit/dev/types/**/*.ts",
+    ".next-library-ux/types/**/*.ts",
+    ".next-library-ux/dev/types/**/*.ts",
+    ".next-library-ux2/types/**/*.ts",
+    ".next-library-ux2/dev/types/**/*.ts",
+    ".next-library-ux3/types/**/*.ts",
+    ".next-library-ux3/dev/types/**/*.ts",
+    ".next-enhance-ux/types/**/*.ts",
+    ".next-enhance-ux/dev/types/**/*.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "worker",
+    "tests"
+  ]
+}

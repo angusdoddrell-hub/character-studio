@@ -1,0 +1,4 @@
+# Reuse the published H3 runtime and disable the optional Qwen process by default.
+FROM angusdoddrell1/character-studio-runpod:h3-qwen-r5
+COPY runpod/start-h3.sh /opt/studio/start-h3.sh
+RUN chmod +x /opt/studio/start-h3.sh

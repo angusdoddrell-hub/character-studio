@@ -1,0 +1,16 @@
+FROM angusdoddrell1/character-studio-runpod:h3-direct-lora-r1
+
+# Add the enhancement nodes only. Weights remain separate in /workspace.
+RUN git clone https://github.com/numz/ComfyUI-SeedVR2_VideoUpscaler.git /opt/ComfyUI/custom_nodes/ComfyUI-SeedVR2 \
+    && git -C /opt/ComfyUI/custom_nodes/ComfyUI-SeedVR2 checkout f7362118d67db1045f4374428a0f5c814c7d0b7a \
+    && python -m pip install --no-cache-dir -r /opt/ComfyUI/custom_nodes/ComfyUI-SeedVR2/requirements.txt \
+    && python -m pip check \
+    && python -c "import torch; assert torch.version.cuda == '13.0'; print('PyTorch', torch.__version__, 'CUDA', torch.version.cuda)"
+COPY runpod/yi_boot.py /opt/studio/yi_boot.py
+
+# PyTorch loads CUDA 13's NVRTC from its Python package, but NVRTC separately
+# dlopens its builtins by soname. Register the directory for that lookup.
+COPY runpod/check-nvrtc.py /opt/studio/check-nvrtc.py
+RUN printf '%s\n' '/opt/conda/lib/python3.11/site-packages/nvidia/cu13/lib' > /etc/ld.so.conf.d/studio-cuda13.conf \
+    && ldconfig \
+    && python /opt/studio/check-nvrtc.py

@@ -1,0 +1,32 @@
+{
+  "name": "character-studio",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev --hostname 127.0.0.1",
+    "build": "next build",
+    "start": "next start --hostname 0.0.0.0",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/*.test.mjs",
+    "worker": "node --env-file=.env.local worker/index.mjs",
+    "preflight": "node --env-file-if-exists=.env.local worker/preflight.mjs",
+    "cpu:start": "docker compose -f compose.cpu.yml up -d --build",
+    "cpu:logs": "docker compose -f compose.cpu.yml logs -f",
+    "cpu:stop": "docker compose -f compose.cpu.yml stop"
+  },
+  "dependencies": {
+    "ipaddr.js": "^2.2.0",
+    "next": "^16.0.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.5.17",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "prettier": "^3.10.1",
+    "typescript": "^5.9.0"
+  }
+}

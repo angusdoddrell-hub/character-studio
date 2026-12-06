@@ -1,0 +1,18 @@
+FROM ghcr.io/ggml-org/llama.cpp:server@sha256:181ebfa64413d71bb941175b0691dec12fb32021b5be77cb8ab6a54c38a5c4ca AS qwen_runtime
+FROM pytorch/pytorch:2.8.0-cuda12.8-cudnn9-runtime
+ENV DEBIAN_FRONTEND=noninteractive PYTHONUNBUFFERED=1 COMFY_URL=http://127.0.0.1:8189 YI_MEDIA_HUB=/workspace/ComfyUI YI_LLM_DIR=/workspace/ComfyUI/models/llm
+RUN apt-get update && apt-get install -y --no-install-recommends git curl ffmpeg nginx apache2-utils libgl1 libglib2.0-0 build-essential cmake && rm -rf /var/lib/apt/lists/*
+RUN git clone https://github.com/Comfy-Org/ComfyUI.git /opt/ComfyUI && git -C /opt/ComfyUI checkout 5f0d863aa0c52425ff27d48747bc45f9ab83c454
+RUN git clone https://github.com/JoeBowtieBanker-creator/your-imagination-ui.git /opt/your-imagination && git -C /opt/your-imagination checkout 140376a07070ff4f9555600190d7f5cd2aec52bc
+RUN pip install --no-cache-dir -r /opt/ComfyUI/requirements.txt -r /opt/your-imagination/requirements.txt
+COPY runpod/studio_bridge /opt/ComfyUI/custom_nodes/studio_bridge
+COPY runpod/nginx-h3.conf /etc/nginx/nginx.conf
+COPY runpod/start-h3.sh /opt/studio/start-h3.sh
+COPY runpod/yi_boot.py /opt/studio/yi_boot.py
+COPY --from=qwen_runtime /app/ /opt/studio/llama/app/
+COPY --from=qwen_runtime /usr/lib/x86_64-linux-gnu/ /opt/studio/llama/lib/
+COPY runpod/start-qwen.sh /opt/studio/start-qwen.sh
+RUN chmod +x /opt/studio/start-h3.sh
+EXPOSE 8188
+VOLUME /workspace
+ENTRYPOINT ["/bin/bash", "/opt/studio/start-h3.sh"]

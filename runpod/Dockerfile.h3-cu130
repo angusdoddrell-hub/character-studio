@@ -1,0 +1,9 @@
+FROM angusdoddrell1/character-studio-runpod:h3-deepseek-r1
+
+# Keep the tested ComfyUI and Your Imagination revisions, replacing the
+# CUDA 12.8 PyTorch stack with matched official CUDA 13.0 wheels.
+RUN python -m pip install --no-cache-dir \
+    torch==2.10.0 torchvision==0.25.0 torchaudio==2.10.0 \
+    --index-url https://download.pytorch.org/whl/cu130 \
+    && python -m pip check \
+    && python -c "import torch, torchvision, torchaudio; assert torch.version.cuda == '13.0'; print('PyTorch', torch.__version__, 'CUDA', torch.version.cuda)"

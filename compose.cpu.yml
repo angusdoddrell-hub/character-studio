@@ -1,0 +1,20 @@
+services:
+  studio-cpu:
+    # On Windows, run the coordinator natively beside the Next app. Sharing
+    # SQLite WAL files between Windows and a Linux container splits its locks.
+    build:
+      context: .
+      dockerfile: worker/Dockerfile
+    env_file: .env.local
+    environment:
+      WORKER_ROLE: all
+      STUDIO_DB_PATH: /data/studio.db
+      STUDIO_WORK_ROOT: /tmp/studio
+      STUDIO_MEDIA_ROOT: /media
+      MEDIA_BACKEND: local
+      COMFY_REMOTE: 'true'
+    volumes:
+      - ./data/media:/media
+      - ./data:/data
+    restart: unless-stopped
+    # Outbound connections only; no additional public port.

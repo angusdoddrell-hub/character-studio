@@ -1,0 +1,11 @@
+node_modules
+.next
+.git
+.env*
+research
+*.tsbuildinfo
+data
+*.log
+**/*.safetensors
+**/*.gguf
+**/*.ckpt

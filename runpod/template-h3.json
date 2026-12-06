@@ -1,0 +1,12 @@
+{
+  "name": "Character Studio — H3",
+  "imageName": "angusdoddrell1/character-studio-runpod:h3-cu130-r1",
+  "containerDiskInGb": 60,
+  "volumeInGb": 200,
+  "volumeMountPath": "/workspace",
+  "ports": ["8188/http"],
+  "isServerless": false,
+  "env": {
+    "COMFYUI_PASSWORD": "REPLACE_WITH_PASSWORD"
+  }
+}

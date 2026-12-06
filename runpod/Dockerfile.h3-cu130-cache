@@ -1,0 +1,3 @@
+FROM angusdoddrell1/character-studio-runpod:h3-cu130-r1
+
+COPY runpod/start-h3.sh runpod/cache-h3-encoder.sh /opt/studio/
