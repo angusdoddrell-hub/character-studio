@@ -31,13 +31,13 @@ export default function PodModels() {
   }
   return <article className="settings-panel"><h2>Pod models</h2><p>Downloads go directly to your pod storage. Existing model files are never deleted here.</p>
     {error && <p role="alert">{error}</p>}
-    {groups.map((group) => <section key={group.title}><h3>{group.title}</h3><p>{group.description}</p><ul className="pod-model-list">
+    {groups.map((group) => <details className="pod-model-group" key={group.title}><summary><span><strong>{group.title}</strong><small>{group.description}</small></span><span>{group.models.filter(([id]) => assets.find((asset) => asset.id === id)?.installed).length} / {group.models.length} installed</span></summary><ul className="pod-model-list">
       {group.models.map(([id, label]) => {
         const asset = assets.find((item) => item.id === id); const job = jobs.findLast((item) => item.asset_id === id);
         const ongoing = job && ["queued", "running", "cancelling"].includes(job.status);
         const status = asset?.installed ? "Installed" : ongoing ? job.status : job?.status === "error" ? "Download failed" : asset ? "Available to download" : "Update or connect the pod image";
         return <li key={id}><div className="pod-model-row"><span><strong>{label}</strong><small>{status}</small></span>{asset && !asset.installed && <button type="button" className="secondary" disabled={Boolean(pending) || Boolean(ongoing) || !asset.has_url} onClick={() => void download(id)}>Download</button>}</div>
           {ongoing && <div><progress aria-label={`${label} download progress`} {...(job.total > 0 ? { max: job.total, value: Math.min(job.bytes, job.total) } : {})} /><small>{(job.bytes / 1e9).toFixed(1)} GB{job.total > 0 ? ` / ${(job.total / 1e9).toFixed(1)} GB` : " downloaded"}</small></div>}{job?.error && !asset?.installed && <small role="alert">{job.error}</small>}</li>;
-      })}</ul></section>)}
+      })}</ul></details>)}
   </article>;
 }

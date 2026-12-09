@@ -1,5 +1,9 @@
 // MiniMax H3 graph inputs follow the upstream Your Imagination H3 workflow.
 export const H3_PREVIEW_STEPS = 8;
+export function h3StillSteps(shot) {
+  // Old queued still-only jobs have no quality field and retain their fast behavior.
+  return shot.still_only && shot.still_quality !== "full" ? H3_PREVIEW_STEPS : 20;
+}
 
 export function optimizeH3PreviewGraph(graph) {
   if (!graph || typeof graph !== "object" || Array.isArray(graph))

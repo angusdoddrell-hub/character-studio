@@ -37,7 +37,7 @@ test("coordinator chains a scene and saves its completed segments", { skip: !ava
     const body = async () => { let text = ""; for await (const chunk of req) text += chunk; return text ? JSON.parse(text) : {}; };
     if (url.pathname === "/system_stats") return send({});
     if (url.pathname.startsWith("/object_info/")) { const name = decodeURIComponent(url.pathname.split("/").pop()); return send({ [name]: schema[name] || {} }); }
-    if (url.pathname === "/yi/api/rewrite") { const data = await body(); rewrites.push(data); return send({ prompt: data.idea }); }
+    if (url.pathname === "/yi/api/rewrite") { const data = await body(); rewrites.push(data); const prefix = data.mode === "i2i" ? (data.character_tags || []).map((tag, i) => `<Picture ${i + 1}> is ${tag} — that exact face and hair.`).join(" ") + " " : ""; return send({ prompt: prefix + data.idea }); }
     if (url.pathname === "/yi/api/studio-seedvr2-ready") return send({ installed: true });
     if (url.pathname === "/yi/api/studio-qwen-edit-ready") return send({ installed: true });
     if (url.pathname === "/yi/api/studio-h3-graph") { const data = await body(); builds.push(data); const still = data.mode === "i2i"; return send({ 1: { class_type: still ? "SaveImage" : "SaveVideo", inputs: {} } }); }
@@ -79,7 +79,7 @@ test("coordinator chains a scene and saves its completed segments", { skip: !ava
 
     const cinemaId = randomUUID();
     const common = { scene_prompt: "Walk slowly in the room.", references: [reference], loras: [], clothing: "" };
-    db.enqueue(owner, "h3", { character_id: character, references: [reference], brief: "One story", seconds: 2, quality: "standard", seed: 21, still_only: false, auto_caption: false, loras: [], cinema: { shots: [{ ...common, direction: "Walk fast", seconds: 2 }, { ...common, direction: "Wave", seconds: 5, clothing: "blue jacket" }] } }, cinemaId);
+    db.enqueue(owner, "h3", { character_id: character, references: [reference], reference_views: { [reference]: "portrait" }, brief: "One story", seconds: 2, quality: "standard", seed: 21, still_only: false, auto_caption: false, loras: [], cinema: { shots: [{ ...common, direction: "Walk fast", seconds: 2 }, { ...common, direction: "Wave", seconds: 5, clothing: "blue jacket" }] } }, cinemaId);
     let film;
     for (let i = 0; i < 200; i++) { film = db.get("jobs", { id: cinemaId }); if (["complete", "failed"].includes(film.status)) break; await sleep(250); }
     assert.equal(film.status, "complete", `${film.error || "timed out"}\n${log}`);
@@ -90,6 +90,10 @@ test("coordinator chains a scene and saves its completed segments", { skip: !ava
     assert.ok(rewrites.some((item) => item.mode === "i2v" && item.idea.includes("Walk fast") && !item.idea.includes("Walk slowly")));
     assert.ok(film.result.long_scene.segments[0].effective_directions.video.includes("Walk fast"));
     const filmStills = builds.filter((item) => item.mode === "i2i").slice(-2);
+    assert.match(filmStills[0].prompt, /<Picture 1>: portrait view/);
+    assert.match(filmStills[1].prompt, /<Picture 1>: portrait view/);
+    assert.match(filmStills[1].prompt, /<Picture 2> is the previous shot's final frame/);
+    assert.doesNotMatch(filmStills[1].prompt, /continuity reference — that exact face/);
     assert.equal(filmStills[0].ref_images.length, 1);
     assert.equal(filmStills[1].ref_images.length, 2, "the next opening frame must receive the previous tail as a separate reference");
     assert.ok(builds.some((item) => item.mode === "i2v" && item.duration === 5 && item.init_image !== "planned.png"));
@@ -101,6 +105,13 @@ test("coordinator chains a scene and saves its completed segments", { skip: !ava
     assert.equal(enhanced.status, "complete", `${enhanced.error || "timed out"}\n${log}`);
     assert.equal(enhanced.result.asset_id, enhanceId);
     assert.equal(db.get("image_derivatives", { id: enhanceId, user_id: owner }).original_asset_id, reference);
+
+    const fullFrameId = randomUUID();
+    db.enqueue(owner, "h3", { character_id: character, references: [reference], brief: "A portrait", seconds: 2, quality: "high", seed: 17, still_only: true, still_quality: "full", auto_caption: false, loras: [] }, fullFrameId);
+    let fullFrame;
+    for (let i = 0; i < 160; i++) { fullFrame = db.get("jobs", { id: fullFrameId }); if (["complete", "failed"].includes(fullFrame.status)) break; await sleep(250); }
+    assert.equal(fullFrame.status, "complete", `${fullFrame.error || "timed out"}\n${log}`);
+    assert.equal(builds.filter((item) => item.mode === "i2i").at(-1).steps, 20);
 
     const editId = randomUUID();
     db.enqueue(owner, "image_edit", { asset_id: reference, prompt: "Turn to a side view" }, editId);

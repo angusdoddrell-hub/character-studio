@@ -80,3 +80,39 @@ export function retainScenePrompt(prompt, scenePrompt = "") {
   if (normalize(prompt).includes(normalize(scene))) return prompt;
   return `${prompt.trim()}\n\nScene direction: ${scene}`;
 }
+// Picture numbering follows the actual upload order; roles and views are separate.
+const referenceViewHints = {
+  portrait: "portrait view; use the visible facial and hair details",
+  front: "front view; use the visible front-facing appearance and proportions",
+  side: "side view; use the visible profile and proportions",
+  back: "back view; use the visible rear appearance, hair and proportions",
+  three_quarter: "three-quarter view; use the visible facial profile and proportions",
+  unlabeled: "character reference; use the visible appearance details",
+};
+export function addReferenceIdentity(prompt, roles = [], views = [], tags = []) {
+  const refs = roles.flatMap((role, index) => role === "identity" ? [`<Picture ${index + 1}>`] : []);
+  if (!refs.length) return prompt;
+  // Your Imagination's r2va still formatter emits this exact stock sentence
+  // for every picture, including back views. Replace only its known output;
+  // never rewrite user-authored shot instructions.
+  let formatted = prompt;
+  for (const [index, role] of roles.entries()) {
+    if (role !== "identity" && role !== "continuity") continue;
+    const tag = String(tags[index] || `Character ${index + 1}`).replace(/\s+/g, " ").trim().replace(/[<>]/g, "").slice(0, 40).trimEnd() || `Character ${index + 1}`;
+    const stock = `<Picture ${index + 1}> is ${tag} — that exact face and hair.`;
+    formatted = formatted.replace(stock, role === "continuity" ? `<Picture ${index + 1}> is the previous shot's final frame.` : `<Picture ${index + 1}> is a character reference.`);
+  }
+  const details = roles.flatMap((role, index) => role === "identity" ? [`<Picture ${index + 1}>: ${referenceViewHints[views[index]] || referenceViewHints.unlabeled}.`] : []);
+  return `${formatted.trim()}\n\nCharacter reference: ${refs.join(", ")} ${refs.length === 1 ? "shows the character" : "show the same character from different views"}. ${details.join(" ")} These views provide appearance, not the target pose or framing. ${roles.includes("scene") ? "Use the scene reference for composition, not character identity. " : ""}Follow the requested scene and shot, including explicit appearance or outfit changes.`;
+}
+
+// Only explicitly selected, user-curated details; the reference remains authoritative.
+export function addIdentityDetails(prompt, details, stage = "still") {
+  const value = typeof details === "string" ? details.trim().slice(0, 500) : "";
+  if (!value) return prompt;
+  const instruction = stage === "video"
+    ? `Preserve these character details where visible in the opening frame: ${value}. Follow explicit changes requested for this shot.`
+    : `Preserve these character details: ${value}. Follow the character reference images and any explicitly requested changes.`;
+  const field = /^(integrated_multimodal_description\s*:\s*)/im;
+  return stage === "video" && field.test(prompt) ? prompt.replace(field, (_match, prefix) => `${prefix}${instruction} `) : `${prompt.trim()}\n\n${instruction}`;
+}

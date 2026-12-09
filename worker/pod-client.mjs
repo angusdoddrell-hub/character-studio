@@ -24,6 +24,9 @@ export async function downloadLoraOnPod(base, file, url, onProgress, checkCancel
   for await (const chunk of createReadStream(file)) hash.update(chunk);
   const sha = hash.digest("hex");
   const size = (await stat(file)).size;
+  return downloadKnownLoraOnPod(base, { sha, size, url }, onProgress, checkCancelled);
+}
+export async function downloadKnownLoraOnPod(base, { sha, size, url }, onProgress, checkCancelled) {
   const headers = { ...podHeaders(), "Content-Type": "application/json" };
   let response = await fetch(`${base}/studio/assets/fetch`, {
     method: "POST", headers, body: JSON.stringify({ sha, size, url }), signal: AbortSignal.timeout(30000),

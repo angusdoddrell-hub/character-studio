@@ -8,7 +8,7 @@ test("reference limits keep the original, reserve a scene slot and support legac
   assert.deepEqual(limitCharacterReferences(refs, "scene", 2), ["image-0", "image-1", "scene"]);
   assert.equal(limitCharacterReferences(refs, "scene").length, 9);
   assert.equal(limitCharacterReferences(refs, undefined).length, 9);
-  const db = { query: () => [{ asset_id: "a" }, { asset_id: "b" }, { asset_id: "c" }] };
+  const db = { get: () => null, query: () => [{ asset_id: "a" }, { asset_id: "b" }, { asset_id: "c" }] };
   assert.equal(selectSceneImage(db, "owner", "scene", 17), selectSceneImage(db, "owner", "scene", 17));
 });
 

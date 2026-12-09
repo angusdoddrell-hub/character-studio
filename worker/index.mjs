@@ -23,9 +23,11 @@ import {
   claim,
   followup,
 } from "../lib/local-db.mjs";
-import { podHeaders, pushToPod, pullOutput, downloadLoraOnPod } from "./pod-client.mjs";
+import { podHeaders, pushToPod, pullOutput, downloadLoraOnPod, downloadKnownLoraOnPod } from "./pod-client.mjs";
+import { replacementAdapters, replacementPrompt, applyReplacementGraph } from "./h3-scene-replacement.mjs";
 import {
   normalizeImage,
+  validateReferenceImage,
   validateSafetensors,
   probe,
   burnVideoCaption,
@@ -37,6 +39,7 @@ import {
 import { resolveH3Models } from "./h3-models.mjs";
 import {
   H3_PREVIEW_STEPS,
+  h3StillSteps,
   optimizeH3PreviewGraph,
 } from "./h3-workflows.mjs";
 import { execFile } from "node:child_process";
@@ -44,7 +47,7 @@ import { promisify } from "node:util";
 import { deepseek, Profile, CinemaPrompts } from "./deepseek.mjs";
 import { writeQwen, qwenModel } from "./qwen.mjs";
 import { writeCaption } from "./captions.mjs";
-import { assembleH3Directions, retainScenePrompt, splitShotDirection, addExpressionDirection, applySoundscape, addLoraTriggers, keepShotContinuous } from "./h3-prompt.mjs";
+import { assembleH3Directions, retainScenePrompt, splitShotDirection, addExpressionDirection, applySoundscape, addLoraTriggers, keepShotContinuous, addIdentityDetails, addReferenceIdentity } from "./h3-prompt.mjs";
 import { h3Resolution } from "../lib/h3-resolution.mjs";
 import { cinemaReferences } from "../lib/cinema.mjs";
 import { seedVrWorkflow } from "./seedvr-workflow.mjs";
@@ -528,6 +531,8 @@ async function renderH3(job, dir, override, segment) {
   if (!prompts) {
     patch(job, { stage: "Preparing scene prompts" });
     const roles = p.references.map((id) => id === p.scene_asset_id ? "scene" : id === p.continuity_asset_id ? "continuity" : "identity");
+    const referenceViews = p.references.map((id, index) => roles[index] === "identity" ? (p.reference_views?.[id] || "unlabeled") : "unlabeled");
+    const referenceTags = roles.map((role) => role === "scene" ? "the scene reference image" : role === "continuity" ? "the previous shot continuity reference" : character.name);
     let direction = splitShotDirection(p.brief);
     let effectiveScene = p.scene_prompt || "";
     if (p.cinema_override && (p.cinema_override.special || p.cinema_override.clothing)) {
@@ -550,7 +555,7 @@ async function renderH3(job, dir, override, segment) {
     const [still, video] = await Promise.all([
       format({ idea: assembleH3Directions(effectiveScene, direction.still), mode: "i2i", h3_path: "r2va", ref_count: roles.length,
         scene_flags: roles.map((role) => role === "scene"),
-        character_tags: roles.map((role) => role === "scene" ? "the scene reference image" : role === "continuity" ? "the previous shot continuity reference" : character.name) }),
+        character_tags: referenceTags }),
       // The graph uses FL2VA, but only supplies a first frame. The formatter's
       // fl2va mode incorrectly assumes a second, final-frame reference.
       format({ idea: assembleH3Directions(effectiveScene, direction.video), mode: "i2v", h3_path: "i2v", has_image: true, duration: p.seconds, want_audio: true, ...(p.audio_direction ? { soundscape: p.audio_direction } : {}) }),
@@ -560,13 +565,23 @@ async function renderH3(job, dir, override, segment) {
     const continuityIndex = roles.indexOf("continuity");
     const continuityDirection = continuityIndex < 0 ? "" : `\n<Picture ${continuityIndex + 1}> is the preceding shot's final frame: preserve the character and outfit unless an explicit clothing change is requested. ${sceneIndex < 0 ? "Keep the setting and lighting unless the shot direction asks for a change." : "Use the scene reference for the new setting, pose and composition."}`;
     if (!still.prompt?.trim() || !video.prompt?.trim()) throw Error("The pod did not return both H3 prompts.");
-    prompts = { still: p.previous_still_prompt || addLoraTriggers(retainScenePrompt(still.prompt + sceneDirection + continuityDirection, effectiveScene), p.loras, "still"), video: addLoraTriggers(keepShotContinuous(addExpressionDirection(applySoundscape(retainScenePrompt(video.prompt, effectiveScene), p.audio_direction, `${effectiveScene}\n${p.brief || ""}`))), p.loras, "video"), provider: "Scene and reference images" };
+    const replacement = p.still_method === "replacement" && !p.continuity_asset_id;
+    // The scene image supplies composition. Its saved motion prompt remains in
+    // the video prompt; only an explicit shot direction changes the still.
+    const replacementDirection = direction.still.trim();
+    const stillPrompt = replacement ? addLoraTriggers(replacementPrompt({ count: roles.filter(r => r === "identity").length, scene: Boolean(p.scene_asset_id), direction: replacementDirection, identity: p.identity_details }), p.comparison_prompt_loras || p.loras, "still") : addLoraTriggers(addIdentityDetails(addReferenceIdentity(retainScenePrompt(still.prompt + sceneDirection + continuityDirection, effectiveScene), roles, referenceViews, referenceTags), p.identity_details), p.comparison_prompt_loras || p.loras, "still");
+    prompts = { still: p.previous_still_prompt || stillPrompt, video: addLoraTriggers(addIdentityDetails(keepShotContinuous(addExpressionDirection(applySoundscape(retainScenePrompt(video.prompt, effectiveScene), p.audio_direction, `${effectiveScene}\n${p.brief || ""}`))), p.identity_details, "video"), p.loras, "video"), provider: "Scene and reference images" };
     if (!prompts.still?.trim() || !prompts.video?.trim()) throw Error("The pod did not return both H3 prompts.");
   }
   if (!job.result?.prompts) patch(job, { result: { ...job.result, models, prompts } });
-  const stage = async (id, index) => {
+  const stage = async (id, index, preserveOriginal = false) => {
     const asset = owned("assets", id, job.user_id);
     if (asset.kind !== "image") throw Error("Expected a reference image.");
+    if (preserveOriginal) {
+      const original = mediaPath(asset.path);
+      await validateReferenceImage(original);
+      return pushToPod(comfy, original, "image");
+    }
     const file = path.join(dir, "reference-" + index + ".png");
     await normalizeImage(mediaPath(asset.path), file);
     return pushToPod(comfy, file, "image");
@@ -585,7 +600,7 @@ async function renderH3(job, dir, override, segment) {
     vae: models.vae, audio_vae: models.audioVae,
     ...h3Resolution(p, phase),
     duration: p.seconds, seed: p.seed,
-    steps: phase === "still" ? (p.still_only ? H3_PREVIEW_STEPS : 20) : 8,
+    steps: phase === "still" ? h3StillSteps(p) : 8,
     prompt: prompts[phase],
   });
   for (const phase of ["still", "video"]) {
@@ -596,7 +611,9 @@ async function renderH3(job, dir, override, segment) {
     const build = async () => {
       patch(job, { stage: still ? "Uploading opening-frame references" : "Uploading the first frame for video" });
       const params = parameters(phase);
-      if (still) params.ref_images = await Promise.all(p.references.map(stage));
+      const replacement = still && p.still_method === "replacement" && !p.continuity_asset_id;
+      const characterRefs = replacement ? p.references.filter(id => id !== p.scene_asset_id) : p.references;
+      if (still) params.ref_images = await Promise.all(characterRefs.map((id, index) => stage(id, index, replacement)));
       else params.init_image = await stage(frameId, 0);
       params.loras = [];
       const selectedLoras = (p.loras || []).filter((lora) => lora.stage === phase && lora.weight !== 0);
@@ -618,7 +635,21 @@ async function renderH3(job, dir, override, segment) {
           : await pushToPod(comfy, file, "lora");
         params.loras.push({ name, strength: lora.weight });
       }
+      let sceneImage;
+      if (replacement) {
+        if (!params.ref_images.length) throw Error("The replacement workflow needs a character reference image.");
+        if (p.scene_asset_id) sceneImage = await stage(p.scene_asset_id, "scene", true);
+        for (const [index, adapter] of replacementAdapters.entries()) {
+          patch(job, { stage: `Preparing replacement adapter ${index + 1}/${replacementAdapters.length}` });
+          const name = await downloadKnownLoraOnPod(comfy, adapter, (bytes, total) => {
+            const stage = `Downloading replacement adapter ${index + 1}/${replacementAdapters.length} · ${Math.floor(bytes / total * 100)}%`;
+            if (job.stage !== stage) patch(job, { stage });
+          }, () => checkCancellation(job));
+          params.loras.push({ name, strength: 1 });
+        }
+      }
       const graph = await graphFor(params);
+      if (replacement) applyReplacementGraph(graph, { scene: sceneImage, width: params.width, height: params.height });
       if (still && !p.still_only) {
         // Building a graph does not queue a render. Count the video nodes before its input exists.
         const loras = (p.loras || []).filter((lora) => lora.stage === "video" && lora.weight !== 0)
@@ -626,7 +657,7 @@ async function renderH3(job, dir, override, segment) {
         const plan = await graphFor({ ...parameters("video"), init_image: "planned.png", loras }, AbortSignal.timeout(3000)).catch(() => null);
         if (plan) patch(job, { result: { ...job.result, planned_video_nodes: Object.keys(renderNodes(plan, "video")).length } });
       }
-      if (still && p.still_only) {
+      if (still && !replacement && h3StillSteps(p) === H3_PREVIEW_STEPS) {
         // The upstream graph clamps stills to 20 steps; keep standalone previews fast.
         optimizeH3PreviewGraph(graph);
       }
@@ -876,6 +907,7 @@ async function advertise() {
   if (config.kinds.includes("h3") && !engines.includes("h3-cinema-v1")) engines.push("h3-cinema-v1");
   if (config.kinds.includes("h3")) engines.push("h3-lora-triggers-v1");
   if (config.kinds.includes("h3")) engines.push("h3-cinema-resolver-v1");
+  if (config.kinds.includes("h3")) engines.push("h3-quality-stills-v1");
   if (config.kinds.includes("import")) engines.push("import-dns-fallback-v1");
   if (config.kinds.includes("enhance")) engines.push("seedvr2-v1");
   if (config.kinds.includes("image_edit")) engines.push("qwen-image-edit-v1");

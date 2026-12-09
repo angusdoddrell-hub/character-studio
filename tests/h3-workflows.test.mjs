@@ -4,6 +4,7 @@ import {
   buildH3Workflow,
   h3Frames,
   H3_PREVIEW_STEPS,
+  h3StillSteps,
   optimizeH3PreviewGraph,
 } from "../worker/h3-workflows.mjs";
 
@@ -16,6 +17,13 @@ test("H3 still uses all reference images and its reference checkpoint", () => {
   assert.equal(graph[12].class_type, "MiniMaxH3ReferenceToVideo");
   assert.deepEqual(graph[12].inputs["ref_images.ref_image_1"], ["71", 0]);
   assert.equal(graph[9].class_type, "SaveImage");
+});
+
+test("full first frames use 20 steps while older and fast drafts retain 8", () => {
+  assert.equal(h3StillSteps({ still_only: true, still_quality: "full" }), 20);
+  assert.equal(h3StillSteps({ still_only: true, still_quality: "fast" }), 8);
+  assert.equal(h3StillSteps({ still_only: true }), 8);
+  assert.equal(h3StillSteps({ still_only: false }), 20);
 });
 
 test("fast H3 preview lowers the still sampler step count", () => {

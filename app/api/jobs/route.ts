@@ -28,10 +28,14 @@ const schema = z.discriminatedUnion("kind", [
       seconds: z.number().int().min(2).max(10), quality: z.enum(["standard", "high"]),
       still_resolution: z.enum(["standard", "high"]).optional(),
       reference_limit: z.union([z.literal(1), z.literal(2), z.literal(9)]).optional(),
-      reference_mode: z.enum(["front_back", "four_views", "all"]).optional(),
+      reference_mode: z.enum(["identity_pair", "front_back", "four_views", "all"]).optional(),
       reference_ids: z.array(z.uuid()).max(50).optional(),
       seed: z.number().int().min(0).max(2147483646).optional(),
       still_only: z.boolean().default(false),
+      still_quality: z.enum(["fast", "full"]).optional(),
+      still_method: z.enum(["replacement", "original"]).default("replacement"),
+      compare_stills: z.boolean().default(false),
+      use_identity_details: z.boolean().default(false),
       auto_caption: z.boolean().default(false),
       caption_provider: z.enum(["auto", "openai"]).default("auto"),
       audio_direction: z.string().trim().max(800).default(""),
@@ -152,6 +156,12 @@ export async function POST(request: Request) {
     }
     if (job.kind === "h3") {
       const p = job.payload;
+      if (p.compare_stills && (!p.still_only || p.first_frame_id || p.cinema || p.long_scene)) throw Error("LoRA comparison requires a new first-frame job.");
+      if (p.compare_stills && p.still_quality !== "full") throw Error("LoRA comparisons require full-quality first frames.");
+      if (p.still_only && p.still_quality === "full") {
+        const workers = db.query("worker_status", {}, { order: "last_seen DESC" }).filter((w) => Date.now() - Date.parse(w.last_seen) < 90000);
+        if (workers.length && !workers.some((w) => w.engines?.includes("h3-quality-stills-v1"))) throw Error("Restart the coordinator after its current job to enable full-quality first frames.");
+      }
       if (p.long_scene && p.still_only) throw Error("Long scenes must be queued as videos.");
       if (p.cinema && (p.still_only || p.long_scene || p.preview_job_id || p.first_frame_id)) throw Error("Cinema must be queued as a new video with its own shots.");
       if (p.cinema) {
@@ -188,13 +198,15 @@ export async function POST(request: Request) {
       const loras = withTriggers(p.loras);
       const availableReferences = characterReferenceIds(db, user.id, p.character_id);
       const labels = db.query("reference_labels", { user_id: user.id, character_id: p.character_id });
-      const choice = chooseReferenceViews(availableReferences, labels, p.reference_mode || "all", p.reference_ids);
+      const choice = chooseReferenceViews(availableReferences, labels, p.reference_mode || (p.still_method === "replacement" ? "identity_pair" : "all"), p.reference_ids);
       const references = choice.ids;
+      const referenceViews = Object.fromEntries(references.map((id: string) => [id, labels.find((label: { asset_id: string }) => label.asset_id === id)?.view || "unlabeled"]));
       const jobSeed = p.seed ?? Math.floor(Math.random() * 2147483647);
+      const identityDetails = p.use_identity_details ? String(db.get("characters", { id: p.character_id, user_id: user.id })?.preserve_details || "").trim().slice(0, 500) : "";
       if (p.cinema) {
         const shots = prepareCinemaShots(db, user.id, p.cinema.shots, references, p.reference_limit ?? 9, loras, jobSeed).map((shot: { loras: typeof p.loras }) => ({ ...shot, loras: withTriggers(shot.loras) }));
         checkTriggers(shots.flatMap((shot: { loras: ReturnType<typeof withTriggers> }) => shot.loras));
-        return Response.json(db.enqueue(user.id, "h3", { ...p, loras, reference_missing: choice.missing, cinema: { shots }, references: limitCharacterReferences(references, undefined, p.reference_limit ?? 9), seed: jobSeed }, randomUUID()));
+        return Response.json(db.enqueue(user.id, "h3", { ...p, loras, identity_details: identityDetails, reference_views: referenceViews, reference_missing: choice.missing, cinema: { shots }, references: limitCharacterReferences(references, undefined, p.reference_limit ?? 9), seed: jobSeed }, randomUUID()));
       }
       checkTriggers(loras);
       const category = p.category_id && db.get("scene_categories", { id: p.category_id, user_id: user.id });
@@ -209,12 +221,19 @@ export async function POST(request: Request) {
         throw Error("The selected scene image is no longer in this category. Choose the scene again.");
       const scene = category ? (p.scene_asset_id || selectSceneImage(db, user.id, category.id, p.seed)) : undefined;
       const scenePrompt = category ? db.get("scene_prompts", { id: category.id, user_id: user.id })?.prompt || "" : "";
-      return Response.json(db.enqueue(user.id, "h3", { ...p, loras, reference_missing: choice.missing, scene_name: approved?.payload.scene_name ?? (category ? category.name : ""),
+      const finalPayload = { ...p, loras, identity_details: identityDetails, reference_views: approved?.payload.reference_views ?? referenceViews, reference_missing: choice.missing, scene_name: approved?.payload.scene_name ?? (category ? category.name : ""),
         scene_prompt: approved?.payload.scene_prompt ?? scenePrompt,
         scene_asset_id: approved?.payload.scene_asset_id ?? scene,
-        references: approved?.payload.references ?? limitCharacterReferences(references, scene, p.reference_limit ?? 9),
+        references: approved?.payload.references ?? limitCharacterReferences(references, scene, p.reference_limit ?? (p.still_method === "replacement" ? 2 : 9)),
         previous_still_prompt: approved?.result?.prompts?.still,
-        seed: jobSeed }, randomUUID()));
+        seed: jobSeed };
+      if (p.compare_stills) {
+        if (!loras.some((lora) => lora.stage === "still" && lora.weight !== 0)) throw Error("Add an active opening-frame LoRA before comparing it.");
+        const group = randomUUID();
+        const jobs = db.enqueueComparison(user.id, finalPayload, group, randomUUID(), randomUUID());
+        return Response.json({ jobs });
+      }
+      return Response.json(db.enqueue(user.id, "h3", finalPayload, randomUUID()));
     }
     if (job.kind === "import") {
       const workers = db.query("worker_status", {}, { order: "last_seen DESC" }).filter((w) => Date.now() - Date.parse(w.last_seen) < 90000 && ["all", "cpu"].includes(w.role));

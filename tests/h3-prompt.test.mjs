@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assembleH3Directions, retainScenePrompt, splitShotDirection, addExpressionDirection, applySoundscape, addLoraTriggers, keepShotContinuous } from "../worker/h3-prompt.mjs";
+import { assembleH3Directions, retainScenePrompt, splitShotDirection, addExpressionDirection, applySoundscape, addLoraTriggers, keepShotContinuous, addReferenceIdentity, addIdentityDetails } from "../worker/h3-prompt.mjs";
 
 test("camera continuity guidance preserves requested movements and H3 audio fields", () => {
   const prompt = "integrated_multimodal_description: Slowly pan left.\noverall_soundscape: room tone\nnon_diegetic_music: N/A";
@@ -71,4 +71,46 @@ test("scene text survives either formatter dropping or retaining it", () => {
   }
   assert.equal(retainScenePrompt("Scene: A quiet room with warm light.", scene), "Scene: A quiet room with warm light.");
   assert.equal(retainScenePrompt("No scene selected.", ""), "No scene selected.");
+});
+
+
+test("reference roles identify the character without borrowing scene or continuity identity", () => {
+  const prompt = addReferenceIdentity("subject_definitions: existing\nsummary: Keep the shot", ["identity", "scene", "identity", "continuity"]);
+  assert.match(prompt, /<Picture 1>, <Picture 3> show the same character/);
+  assert.doesNotMatch(prompt, /<Picture 2>,/);
+  assert.match(prompt, /scene reference for composition, not character identity/);
+  assert.equal(addReferenceIdentity("Unchanged", ["scene"]), "Unchanged");
+});
+
+test("optional curated details are attached to the correct video field and allow shot overrides", () => {
+  const base = "integrated_multimodal_description: She turns.\noverall_soundscape: Rain.\nnon_diegetic_music: None.";
+  const prompt = addIdentityDetails(base, "round glasses", "video");
+  assert.match(prompt, /^integrated_multimodal_description: Preserve these character details where visible in the opening frame: round glasses/);
+  assert.match(prompt, /Follow explicit changes requested for this shot/);
+  assert.match(prompt, /overall_soundscape: Rain/);
+  assert.match(prompt, /non_diegetic_music: None/);
+  assert.equal(addIdentityDetails(base, "", "video"), base);
+});
+
+
+test("view-specific references replace only formatter boilerplate and preserve actual picture ordering", () => {
+  const formatted = "<Picture 1> is Zoe — that exact face and hair. <Picture 2> is the scene. <Picture 3> is Zoe — that exact face and hair. <Picture 4> is the previous shot continuity reference — that exact face and hair. User: that exact face and hair.";
+  const roles = ["identity", "scene", "identity", "continuity"];
+  const prompt = addReferenceIdentity(formatted, roles, ["portrait", "unlabeled", "back", "unlabeled"], ["Zoe", "the scene reference image", "Zoe", "the previous shot continuity reference"]);
+  assert.match(prompt, /<Picture 1>: portrait view; use the visible facial and hair details/);
+  assert.match(prompt, /<Picture 3>: back view; use the visible rear appearance/);
+  assert.match(prompt, /<Picture 4> is the previous shot's final frame/);
+  assert.doesNotMatch(prompt, /<Picture 3> is Zoe — that exact face/);
+  assert.match(prompt, /User: that exact face and hair/);
+  assert.doesNotMatch(prompt, /<Picture 2>:.*view/);
+});
+
+test("labels do not invent missing views or force the target pose", () => {
+  const prompt = addReferenceIdentity("A still", ["identity", "identity", "identity", "identity", "identity"], ["front", "side", "three_quarter", "wrong", "portrait"]);
+  assert.match(prompt, /<Picture 1>: front view/);
+  assert.match(prompt, /<Picture 2>: side view/);
+  assert.match(prompt, /<Picture 3>: three-quarter view/);
+  assert.match(prompt, /<Picture 4>: character reference/);
+  assert.match(prompt, /not the target pose or framing/);
+  assert.doesNotMatch(addReferenceIdentity("A still", ["identity"]), /different views/);
 });

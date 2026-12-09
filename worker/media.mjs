@@ -166,7 +166,7 @@ export function displayDimensions(stream) {
     ? { width: stream.height, height: width }
     : { width, height: stream.height };
 }
-export async function normalizeImage(source, destination, canvas) {
+export async function validateReferenceImage(source) {
   if ((await stat(source)).size > 20 * 1024 ** 2)
     throw new Error("Image exceeds 20 MB");
   const info = await probe(source);
@@ -177,6 +177,9 @@ export async function normalizeImage(source, destination, canvas) {
     stream.width * stream.height > 40_000_000
   )
     throw new Error("Use a PNG, JPEG, or WebP image under 40 megapixels");
+}
+export async function normalizeImage(source, destination, canvas) {
+  await validateReferenceImage(source);
   await exec(
     "ffmpeg",
     [

@@ -75,6 +75,15 @@
 .card summary { cursor: pointer; font-weight: 650; }
 .advanced a { display: inline-block; margin-top: 8px; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+.savedFrame { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+.savedFrame img { width: 70px; height: 90px; object-fit: cover; border-radius: 8px; }
+.savedFrame span { flex: 1; overflow-wrap: anywhere; }
+.comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 16px 0; }
+.comparisonCard { display: grid; gap: 8px; min-width: 0; padding: 10px; text-align: left; color: #30213f; background: #faf8fd; border: 1px solid #e4dded; border-radius: 10px; }
+.comparisonCard[aria-pressed="true"] { border-color: #794bd4; box-shadow: 0 0 0 2px #e4d7fb; }
+.comparisonCard img { display: block; width: 100%; max-height: 340px; object-fit: contain; border-radius: 7px; background: #e9e3ef; }
+.comparisonCard span { display: grid; place-items: center; min-height: 130px; color: #746484; }
+.comparisonCard small { color: #6d5b7f; }
 .queueNote { display: block; margin-top: 8px; color: var(--muted); }
 .previewNote { margin: 8px 0 0; color: #625773; font-size: .82rem; line-height: 1.45; }
 .longScene { margin-top: 18px; padding: 16px; border: 1px solid var(--line); border-radius: 10px; background: #faf8fd; }
@@ -147,3 +156,10 @@
   .progressPanel { padding: 20px 16px; }
 }
 @media (prefers-reduced-motion: reduce) { .progressBar::-webkit-progress-value { transition: none; } }
+/* Give the workshop and timeline room to breathe. */
+.layout { gap: clamp(20px, 3vw, 36px); }
+.card { padding: clamp(20px, 2.5vw, 30px); }
+.timeline { padding: clamp(22px, 3vw, 34px); }
+.timelineTrack { gap: 12px; }
+.options { gap: 16px; }
+.advanced { padding-top: 16px; border-top: 1px solid var(--line); }

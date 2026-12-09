@@ -4,15 +4,16 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import PodResources from "./pod-resources";
 import VideoCaptionEditor from "./video-caption-editor";
+import MediaPicker from "./media-picker";
 import { h3Resolutions } from "@/lib/h3-resolution.mjs";
 import { activeLoras } from "@/lib/h3-loras.mjs";
 import { chooseReferenceViews } from "@/lib/reference-views.mjs";
 import styles from "./h3-studio.module.css";
 
-type Character = { id: string; name: string; assetId?: string; image?: string };
+type Character = { id: string; name: string; assetId?: string; image?: string; preserveDetails?: string };
 type SceneLoras = { loras: { stage: "still" | "video"; asset_id: string; weight: number; bypassed?: boolean }[]; still_bypassed: boolean; video_bypassed: boolean };
 type Scene = { id: string; name: string; prompt?: string; lora_settings?: SceneLoras | null };
-type Lora = { id: string; name: string };
+type Lora = { id: string; name: string; default_weight?: number | null };
 type LoraRow = { id: string; stage: "still" | "video"; asset_id: string; weight: string; bypassed?: boolean };
 type CinemaShot = { scene_id: string; direction: string; seconds: number; clothing: string };
 type Resolution = keyof typeof h3Resolutions;
@@ -41,6 +42,9 @@ type Shot = {
   caption_provider?: "auto" | "openai";
   audio_direction?: string;
   first_frame_id?: string;
+  still_quality?: "fast" | "full";
+  still_method?: "replacement" | "original";
+  comparison?: { group: string; variant: "clean" | "selected" };
   loras: { stage: string; asset_id: string; weight: number }[];
 };
 type Job = {
@@ -120,6 +124,7 @@ function JobProgress({ job, history }: { job: Job; history: Job[] }) {
   const elapsed = (active ? now : jobDate(job.updated_at)) - started;
   const estimates = history.filter((item) => item.status === "complete" && item.result?.render_started_at && item.id !== job.id
     && item.payload.still_only === job.payload.still_only && Boolean(item.payload.first_frame_id) === Boolean(job.payload.first_frame_id)
+    && (!job.payload.still_only || (item.payload.still_quality ?? "fast") === (job.payload.still_quality ?? "fast"))
     && (item.payload.long_scene?.segment_directions.length ?? 0) === (job.payload.long_scene?.segment_directions.length ?? 0)
     && !item.payload.cinema && !job.payload.cinema
     && item.payload.quality === job.payload.quality && (item.payload.still_resolution ?? item.payload.quality) === (job.payload.still_resolution ?? job.payload.quality)
@@ -178,8 +183,14 @@ export default function H3Studio({ initialCharacterId, characters, loras, userId
   const [quality, setQuality] = useState<Resolution>("high");
   const [stillResolution, setStillResolution] = useState<Resolution | "match">("match");
   const [seconds, setSeconds] = useState("5");
-  const [referenceLimit, setReferenceLimit] = useState<1 | 2 | 9>(9);
-  const [referenceMode, setReferenceMode] = useState<"front_back" | "four_views" | "all">("all");
+  const [referenceLimit, setReferenceLimit] = useState<1 | 2 | 9>(2);
+  const [stillQuality, setStillQuality] = useState<"fast" | "full">("full");
+  const [stillMethod, setStillMethod] = useState<"replacement" | "original">("replacement");
+  const [useIdentityDetails, setUseIdentityDetails] = useState(false);
+  const [firstFrameId, setFirstFrameId] = useState("");
+  const [firstFrameName, setFirstFrameName] = useState("");
+  const [firstFrameUrl, setFirstFrameUrl] = useState("");
+  const [referenceMode, setReferenceMode] = useState<"identity_pair" | "front_back" | "four_views" | "all">("identity_pair");
   const [manualReferences, setManualReferences] = useState<string[]>([]);
   const [referenceData, setReferenceData] = useState<{ references: { character_id: string; asset_id: string }[]; labels: { character_id: string; asset_id: string; view: string; preferred: number }[] }>({ references: [], labels: [] });
   const [referencesLoaded, setReferencesLoaded] = useState(false);
@@ -189,7 +200,7 @@ export default function H3Studio({ initialCharacterId, characters, loras, userId
   const [suggesting, setSuggesting] = useState(false);
   const [suggestingAudio, setSuggestingAudio] = useState(false);
   const [loraRows, setLoraRows] = useState<LoraRow[]>([]);
-  const [bypass, setBypass] = useState({ still: false, video: false });
+  const [bypass, setBypass] = useState({ still: true, video: false });
   const [longScene, setLongScene] = useState(false);
   const cinema = cinemaOnly;
   const draftKey = `character-studio:${cinema ? "cinema-draft" : "h3-draft"}:${userId}`;
@@ -227,19 +238,24 @@ export default function H3Studio({ initialCharacterId, characters, loras, userId
         if (typeof saved.audioDirection === "string") setAudioDirection(saved.audioDirection.slice(0, 800));
         if (typeof saved.sceneId === "string") setSceneId(saved.sceneId);
         if (typeof saved.sceneAsset === "string") setSceneAsset(saved.sceneAsset);
-        if (saved.quality === "high" || saved.quality === "standard") setQuality(saved.quality);
-        if (saved.stillResolution === "high" || saved.stillResolution === "standard") setStillResolution(saved.stillResolution);
+        if (saved.replacementDefaultsVersion === 1 && (saved.quality === "high" || saved.quality === "standard")) setQuality(saved.quality);
+        if (saved.replacementDefaultsVersion === 1 && (saved.stillResolution === "high" || saved.stillResolution === "standard")) setStillResolution(saved.stillResolution);
         if (["2", "5", "10"].includes(saved.seconds)) setSeconds(saved.seconds);
-        if ([1, 2, 9].includes(saved.referenceLimit)) setReferenceLimit(saved.referenceLimit);
-        if (["front_back", "four_views", "all"].includes(saved.referenceMode)) setReferenceMode(saved.referenceMode);
-        if (Array.isArray(saved.manualReferences)) setManualReferences(saved.manualReferences.filter((id: unknown) => typeof id === "string").slice(0, 50));
+        if (saved.replacementDefaultsVersion === 1 && [1, 2, 9].includes(saved.referenceLimit)) setReferenceLimit(saved.referenceLimit);
+        if (["fast", "full"].includes(saved.stillQuality)) setStillQuality(saved.stillQuality);
+        if (saved.replacementDefaultsVersion === 1 && ["replacement", "original"].includes(saved.stillMethod)) setStillMethod(saved.stillMethod);
+        if (saved.replacementDefaultsVersion === 1 && typeof saved.useIdentityDetails === "boolean") setUseIdentityDetails(saved.useIdentityDetails);
+        if (typeof saved.firstFrameId === "string") setFirstFrameId(saved.firstFrameId);
+        if (typeof saved.firstFrameName === "string") setFirstFrameName(saved.firstFrameName.slice(0, 200));
+        if (saved.replacementDefaultsVersion === 1 && ["identity_pair", "front_back", "four_views", "all"].includes(saved.referenceMode)) setReferenceMode(saved.referenceMode);
+        if (saved.replacementDefaultsVersion === 1 && Array.isArray(saved.manualReferences)) setManualReferences(saved.manualReferences.filter((id: unknown) => typeof id === "string").slice(0, 50));
         if (typeof saved.seed === "string" && /^(|\d{1,10})$/.test(saved.seed)) setSeed(saved.seed);
         if (typeof saved.autoCaption === "boolean") setAutoCaption(saved.autoCaption);
         if (saved.captionProvider === "openai") setCaptionProvider("openai");
         if (typeof saved.longScene === "boolean") setLongScene(saved.longScene);
         if (Array.isArray(saved.cinemaShots) && saved.cinemaShots.length >= 2 && saved.cinemaShots.length <= 6 && saved.cinemaShots.every((shot: CinemaShot) => shot && typeof shot.scene_id === "string" && typeof shot.direction === "string" && typeof shot.clothing === "string" && [2, 5, 10].includes(shot.seconds))) setCinemaShots(saved.cinemaShots.map((shot: CinemaShot) => ({ ...shot, direction: shot.direction.slice(0, 800), clothing: shot.clothing.slice(0, 500) })));
         if (Array.isArray(saved.segmentDirections) && saved.segmentDirections.length >= 2 && saved.segmentDirections.length <= 6 && saved.segmentDirections.every((value: unknown) => typeof value === "string")) setSegmentDirections(saved.segmentDirections.map((value: string) => value.slice(0, 500)));
-        if (saved.bypass && typeof saved.bypass.still === "boolean" && typeof saved.bypass.video === "boolean") setBypass(saved.bypass);
+        if (saved.bypass && typeof saved.bypass.still === "boolean" && typeof saved.bypass.video === "boolean") setBypass({ ...saved.bypass, still: saved.replacementDefaultsVersion === 1 ? saved.bypass.still : true });
         if (Array.isArray(saved.loras)) {
           const rows: LoraRow[] = saved.loras.slice(0, 8).filter((row: LoraRow) => row && ["still", "video"].includes(row.stage) && typeof row.asset_id === "string" && typeof row.weight === "string")
             .map((row: LoraRow, index: number) => ({ ...row, id: String(index + 1) }));
@@ -253,10 +269,16 @@ export default function H3Studio({ initialCharacterId, characters, loras, userId
   useEffect(() => {
     if (!draftLoaded) return;
     try {
-      localStorage.setItem(draftKey, JSON.stringify({ characterId, brief, audioDirection, sceneId, sceneAsset, quality, stillResolution, seconds, referenceLimit, referenceMode, manualReferences, seed, autoCaption, captionProvider, loras: loraRows, bypass, longScene, segmentDirections, cinemaShots }));
+      localStorage.setItem(draftKey, JSON.stringify({ replacementDefaultsVersion: 1, characterId, brief, audioDirection, sceneId, sceneAsset, quality, stillResolution, seconds, referenceLimit, stillQuality, stillMethod, useIdentityDetails, firstFrameId, firstFrameName, referenceMode, manualReferences, seed, autoCaption, captionProvider, loras: loraRows, bypass, longScene, segmentDirections, cinemaShots }));
       setDraftWarning("");
     } catch { setDraftWarning("This browser couldn't save your generation draft."); }
-  }, [draftLoaded, draftKey, characterId, brief, audioDirection, sceneId, sceneAsset, quality, stillResolution, seconds, referenceLimit, referenceMode, manualReferences, seed, autoCaption, captionProvider, loraRows, bypass, longScene, segmentDirections, cinemaShots]);
+  }, [draftLoaded, draftKey, characterId, brief, audioDirection, sceneId, sceneAsset, quality, stillResolution, seconds, referenceLimit, stillQuality, stillMethod, useIdentityDetails, firstFrameId, firstFrameName, referenceMode, manualReferences, seed, autoCaption, captionProvider, loraRows, bypass, longScene, segmentDirections, cinemaShots]);
+  useEffect(() => {
+    if (!firstFrameId) { setFirstFrameUrl(""); return; }
+    let active = true;
+    void request("/api/media/sign", { ids: [firstFrameId] }).then((items) => { if (active) setFirstFrameUrl(items[0]?.url || ""); }).catch(() => { if (active) setFirstFrameUrl(""); });
+    return () => { active = false; };
+  }, [firstFrameId]);
   useEffect(() => {
     let active = true;
     setReferencesLoaded(false);
@@ -296,15 +318,17 @@ export default function H3Studio({ initialCharacterId, characters, loras, userId
     return () => { active = false; clearTimeout(timer); };
   }, []);
   const segmentIds = job?.result?.long_scene?.segments.filter((segment) => segment.done).map((segment) => segment.asset_id).join(",") || "";
+  const comparisonJobs = job?.payload.comparison ? jobs.filter((item) => item.payload.comparison?.group === job.payload.comparison?.group) : [];
+  const comparisonFrameIds = comparisonJobs.map((item) => item.result?.frame_id).filter(Boolean).join(",");
   useEffect(() => {
-    const ids = [...new Set([frame, video, ...segmentIds.split(",")].filter(Boolean))];
+    const ids = [...new Set([frame, video, ...segmentIds.split(","), ...comparisonFrameIds.split(",")].filter(Boolean))];
     if (!ids.length) return;
     let active = true;
     void request("/api/media/sign", { ids }).then((items) => {
       if (active) setMedia(items);
     }).catch((e) => { if (active) setError(e.message); });
     return () => { active = false; };
-  }, [frame, video, segmentIds]);
+  }, [frame, video, segmentIds, comparisonFrameIds]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -316,12 +340,15 @@ export default function H3Studio({ initialCharacterId, characters, loras, userId
       category_id: cinema ? undefined : form.get("scene") || undefined,
       scene_asset_id: cinema ? undefined : sceneAsset || undefined,
       brief: form.get("brief"), quality, still_resolution: stillResolution === "match" ? undefined : stillResolution, seconds: Number(seconds),
-      reference_limit: 9, reference_mode: referenceMode, reference_ids: validManual.length ? validManual : undefined, seed: seed === "" ? undefined : Number(seed),
-      still_only: action === "still",
+      reference_limit: referenceLimit, reference_mode: referenceMode, reference_ids: validManual.length ? validManual : undefined, seed: seed === "" ? undefined : Number(seed),
+      still_only: action === "still" || action === "compare", still_quality: action === "compare" ? "full" : stillQuality,
+      still_method: cinema ? "original" : stillMethod,
+      use_identity_details: useIdentityDetails,
+      compare_stills: action === "compare", first_frame_id: !cinema && action === "auto" && firstFrameId ? firstFrameId : undefined,
       auto_caption: captionOutput,
       caption_provider: captionProvider,
       audio_direction: audioDirection,
-      long_scene: !cinema && longScene && action !== "still" ? { segment_directions: segmentDirections } : undefined,
+      long_scene: !cinema && longScene && action !== "still" && action !== "compare" ? { segment_directions: segmentDirections } : undefined,
       cinema: cinema && action !== "still" ? { shots: cinemaShots } : undefined,
       loras: cinema ? [] : activeLoras(loraRows, bypass),
     });
@@ -399,10 +426,11 @@ export default function H3Studio({ initialCharacterId, characters, loras, userId
     setError("");
     setBusy(true);
     try {
-      const next = await request("/api/jobs", { kind: "h3", payload });
+      const result = await request("/api/jobs", { kind: "h3", payload });
+      const nextJobs: Job[] = Array.isArray(result.jobs) ? result.jobs : [result];
       queueRevision.current++;
-      setJobs((items) => [next, ...items.filter((item) => item.id !== next.id)]);
-      setJobId(next.id);
+      setJobs((items) => [...nextJobs, ...items.filter((item) => !nextJobs.some((next) => item.id === next.id))]);
+      setJobId(nextJobs[0].id);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -504,15 +532,20 @@ export default function H3Studio({ initialCharacterId, characters, loras, userId
             <option value="match">Match video resolution</option>
             {Object.entries(h3Resolutions).map(([id, { width, height }]) => <option key={id} value={id}>{width} × {height}</option>)}
           </select></label>
-          <label>Character references<select value={referenceMode} onChange={(event) => { setReferenceMode(event.target.value as typeof referenceMode); setManualReferences([]); }}><option value="front_back">Front + back</option><option value="four_views">Front + back + portrait + side</option><option value="all">All available</option></select></label>
+          <label>Character references<select value={referenceMode} onChange={(event) => { setReferenceMode(event.target.value as typeof referenceMode); setManualReferences([]); }}><option value="identity_pair">Front + three-quarter · tested</option><option value="front_back">Front + back</option><option value="four_views">Front + back + portrait + side</option><option value="all">All available</option></select></label>
+          <label>Maximum character images<select value={referenceLimit} onChange={(event) => setReferenceLimit(Number(event.target.value) as 1 | 2 | 9)}><option value={1}>1 image</option><option value={2}>2 images</option><option value={9}>Up to 9 images</option></select></label>
           <label>Seed (optional)<input type="number" min={0} max={2147483646} step={1} value={seed} onChange={(event) => setSeed(event.target.value)} placeholder="Random" /></label>
+          {!cinema && <label>First-frame workflow<select value={stillMethod} onChange={(event) => setStillMethod(event.target.value as "replacement" | "original")}><option value="replacement">Character replacement · experimental</option><option value="original">Original Ref2VA</option></select></label>}
+          {!cinema && stillMethod === "original" && <label>First-frame quality<select value={stillQuality} onChange={(event) => setStillQuality(event.target.value as "fast" | "full")}><option value="full">Full · 20 steps</option><option value="fast">Fast draft · 8 steps</option></select></label>}
           </div>
           {refChoice.missing.length > 0 && <small>Missing views: {refChoice.missing.join(", ")}. The original reference will be used as a fallback.</small>}
-          {refChoice.ids.length > (cinema ? 7 : sceneId ? 8 : 9) && <small>H3 has nine reference slots; scene and continuity images take priority, so some selected references will be omitted.</small>}
-          <small>Selected: {refChoice.ids.slice(0, cinema ? 7 : sceneId ? 8 : 9).map((id: string) => id === character?.assetId ? "original" : (refLabels.find((item) => item.asset_id === id)?.view?.replace("_", " ") || `reference ${availableRefs.indexOf(id) + 1}`)).join(", ") || "none"}. Video uses the resulting opening frame.</small>
+          {refChoice.ids.length > Math.min(referenceLimit, cinema ? 7 : sceneId ? 8 : 9) && <small>Some character images exceed the selected limit or H3’s available slots and will not be sent.</small>}
+          <small>Selected: {refChoice.ids.slice(0, Math.min(referenceLimit, cinema ? 7 : sceneId ? 8 : 9)).map((id: string) => id === character?.assetId ? "original" : (refLabels.find((item) => item.asset_id === id)?.view?.replace("_", " ") || `reference ${availableRefs.indexOf(id) + 1}`)).join(", ") || "none"}. View labels guide the opening frame; video uses that frame.</small>
           <details className={styles.segmentEditor}><summary>Choose references manually</summary><small>Choose images to override the view set. Clear all to use the selected set.</small>{availableRefs.map((id, index) => <label className={styles.checkbox} key={id}><input type="checkbox" checked={validManual.includes(id)} onChange={(event) => setManualReferences((items) => event.target.checked ? [...items.filter((item) => availableRefs.includes(item)), id] : items.filter((item) => item !== id))} />{id === character?.assetId ? "Original" : `Reference ${index + 1}`} · {refLabels.find((item) => item.asset_id === id)?.view?.replace("_", " ") || "unlabeled"}</label>)}</details>
-          <small>The scene image uses its own reference slot. Set a seed to compare settings. Sampling stays at 8 steps for video and previews, and 20 for a full render’s opening frame.</small>
+          <label className={styles.checkbox}><input type="checkbox" checked={useIdentityDetails} onChange={(event) => setUseIdentityDetails(event.target.checked)} /> Include saved distinguishing details in the prompts</label>{useIdentityDetails && <small>{character?.preserveDetails?.trim() || "No details saved yet. Add a few visible details in the character profile, such as glasses or distinctive markings."}</small>}<small>Reference images guide appearance. The AI-written profile is not sent; add only details you want to emphasize.</small>
+          <small>{stillMethod === "replacement" && !cinema ? "Replacement uses the scene as an experimental video reference and 8 accelerated steps. Its adapters download to the pod when first needed." : "The scene image uses its own reference slot. Full first frames use 20 steps; fast drafts and video use 8."}</small>
         </fieldset>
+        {!cinema && <details className={styles.advanced}><summary>Use a saved image as the first frame{firstFrameId ? " · selected" : ""}</summary><p className={styles.previewNote}>Animate an image from your library, such as one made with Qwen. H3 will skip its opening-frame render.</p><MediaPicker kind="image" label="Choose first frame" disabled={disabled} onSelect={(item) => { setFirstFrameId(item.id); setFirstFrameName(item.name); setFirstFrameUrl(item.url); }} />{firstFrameId && <div className={styles.savedFrame}>{firstFrameUrl && <img src={firstFrameUrl} alt="Selected first frame" />}<span>{firstFrameName || "Saved image selected"}</span><button type="button" className="secondary" onClick={() => { setFirstFrameId(""); setFirstFrameName(""); }}>Clear</button></div>}</details>}
         {cinema && <div className={styles.longScene}>
           <h3>Shots</h3>
             {!scenes.length && <p className={styles.previewNote}>Add a scene in the <a href="/?library=scenes">scene library</a> before queueing cinema.</p>}
@@ -565,7 +598,7 @@ export default function H3Studio({ initialCharacterId, characters, loras, userId
             {bypass[stage] && <p className={styles.previewNote}>Selections are saved below but won’t be used in this stage.</p>}
             {loraRows.filter((row) => row.stage === stage).map((row, index) => <div className={styles.loraRow} key={row.id}>
               <label>LoRA {index + 1}
-                <select required={!bypass[stage] && !row.bypassed} value={row.asset_id} disabled={disabled || bypass[stage] || row.bypassed} onChange={(event) => setLoraRows((rows) => rows.map((item) => item.id === row.id ? { ...item, asset_id: event.target.value } : item))}>
+                <select required={!bypass[stage] && !row.bypassed} value={row.asset_id} disabled={disabled || bypass[stage] || row.bypassed} onChange={(event) => setLoraRows((rows) => rows.map((item) => item.id === row.id ? { ...item, asset_id: event.target.value, weight: String(loras.find((lora) => lora.id === event.target.value)?.default_weight ?? 0.8) } : item))}>
                   <option value="">Choose a LoRA</option>
                   {row.asset_id && !loras.some((item) => item.id === row.asset_id) && <option value={row.asset_id} disabled>LoRA no longer available — remove this row</option>}
                   {loras.map((item) => <option key={item.id} value={item.id} disabled={loraRows.some((other) => other.id !== row.id && other.stage === stage && other.asset_id === item.id)}>{item.name}</option>)}
@@ -585,9 +618,10 @@ export default function H3Studio({ initialCharacterId, characters, loras, userId
         <div className={styles.actions}>
           <button disabled={disabled || !character || (cinema ? cinemaShots.some((shot) => !shot.scene_id || !scenes.some((scene) => scene.id === shot.scene_id)) : loraRows.some((row) => !row.bypassed && !bypass[row.stage] && row.asset_id && !loras.some((item) => item.id === row.asset_id)))} value="auto">{busy ? "Submitting…" : cinema ? "Queue cinema" : longScene ? "Queue long scene" : jobs.some((item) => item.status === "running" || item.status === "queued") ? "Queue video" : "Generate video"}</button>
           {!cinema && <button className="secondary" disabled={disabled || !character || loraRows.some((row) => !row.bypassed && !bypass[row.stage] && row.asset_id && !loras.some((item) => item.id === row.asset_id))} value="still">Queue first frame</button>}
+          {!cinema && <button className="secondary" disabled={disabled || !character || !activeLoras(loraRows, bypass).some((row: { stage: string; weight: number }) => row.stage === "still" && row.weight !== 0)} value="compare">Compare with / without still LoRAs</button>}
         </div>
         <small className={styles.queueNote}>Jobs keep their settings and run one at a time.{!cinema && longScene && " Queue first frame makes a single preview; Queue long scene starts all segments."}</small>
-        {!cinema && <p className={styles.previewNote}>First-frame previews use fewer H3 steps for speed. Animating a preview carries its lower-detail frame into the video.</p>}
+        {!cinema && <p className={styles.previewNote}>Comparison queues two 20-step frames with the same seed, references and scene. One uses your selected still LoRAs; the other uses none. This uses GPU time for both.</p>}
         {error && <p className={styles.problem} role="alert">{error}</p>}
       </form>
       <div className={styles.monitor}>
@@ -596,7 +630,7 @@ export default function H3Studio({ initialCharacterId, characters, loras, userId
         {job ? <JobProgress key={job.id} job={job} history={jobs} /> : <p role="status">{loaded ? "Start a shot to follow it here." : "Checking the queue…"}</p>}
         {jobs.length > 0 && <div className={styles.jobList} aria-label="Generation queue">
           {jobs.map((item) => <button key={item.id} type="button" className={styles.jobItem} data-selected={item.id === job?.id} aria-pressed={item.id === job?.id} onClick={() => setJobId(item.id)}>
-            <span>{characters.find((c) => c.id === item.payload.character_id)?.name || "Character"} · {item.payload.cinema ? "Cinema" : item.payload.still_only ? "First frame" : "Video"}</span>
+            <span>{characters.find((c) => c.id === item.payload.character_id)?.name || "Character"} · {item.payload.comparison ? (item.payload.comparison.variant === "clean" ? "First frame · no selected LoRAs" : "First frame · selected LoRAs") : item.payload.cinema ? "Cinema" : item.payload.still_only ? (item.payload.still_method === "replacement" ? "Replacement first frame" : item.payload.still_quality === "full" ? "Full first frame" : "Fast first frame") : "Video"}</span>
             <small>{item.status === "running" && item.cancel_requested ? "Cancelling" : item.status.charAt(0).toUpperCase() + item.status.slice(1)}</small>
           </button>)}
         </div>}
@@ -604,6 +638,7 @@ export default function H3Studio({ initialCharacterId, characters, loras, userId
           {job?.status === "running" && !job.can_cancel && <small>Cancellation will be available after this render finishes and the coordinator is updated.</small>}</>}
         {job?.status === "failed" && (job.payload.long_scene || job.payload.cinema) && <p className={styles.previewNote}>{job.can_retry ? <button type="button" className="secondary" disabled={busy} onClick={() => void retryGeneration()}>Resume from failed {job.payload.cinema ? "shot" : "segment"}</button> : "The pod submission could not be safely retried automatically. Check the pod queue before starting another render."}</p>}
         {trackingError && <p role="status" className={styles.problem}>Progress updates paused. {trackingError}</p>}
+        {comparisonJobs.length > 0 && <div className={styles.comparison} aria-label="First-frame LoRA comparison">{(["clean", "selected"] as const).map((variant) => { const item = comparisonJobs.find((entry) => entry.payload.comparison?.variant === variant); const url = media.find((entry) => entry.id === item?.result?.frame_id)?.url; return <button key={variant} type="button" className={styles.comparisonCard} disabled={!item} onClick={() => item && setJobId(item.id)} aria-pressed={item?.id === job?.id}><strong>{variant === "clean" ? "No still LoRAs" : "Selected still LoRAs"}</strong>{url ? <img src={url} alt={variant === "clean" ? "First frame without still LoRAs" : "First frame with selected still LoRAs"} /> : <span>{item?.status || "Waiting"}</span>}<small>{item?.status === "complete" ? "Select to animate" : "Waiting for frame"}</small></button>; })}</div>}
         {videoUrl ? <video className={styles.output} src={videoUrl} controls playsInline preload="metadata" aria-label="Generated video" />
           : frameUrl && <img className={styles.output} src={frameUrl} alt="Generated opening frame" />}
         {job?.result?.long_scene?.segments.some((segment) => segment.done) && <details className={styles.promptDetails}><summary>Completed {job.payload.cinema ? "shots" : "segments"}</summary>
@@ -611,7 +646,7 @@ export default function H3Studio({ initialCharacterId, characters, loras, userId
         </details>}
         {job?.result?.caption_notice && <p role="status">{job.result.caption_notice}</p>}
         {preview && frameUrl && !cinema && <button type="button" disabled={disabled} onClick={() => void queue({
-          ...preview.payload, category_id: undefined, first_frame_id: frame, preview_job_id: preview.id, still_only: false, auto_caption: captionOutput, caption_provider: captionProvider,
+          ...preview.payload, category_id: undefined, first_frame_id: frame, preview_job_id: preview.id, still_only: false, compare_stills: false, auto_caption: captionOutput, caption_provider: captionProvider,
           audio_direction: audioDirection,
           loras: [...preview.payload.loras.filter((lora) => lora.stage === "still"), ...activeLoras(loraRows, bypass).filter((lora: { stage: string }) => lora.stage === "video")],
           long_scene: longScene ? { segment_directions: segmentDirections } : undefined,
