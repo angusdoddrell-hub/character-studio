@@ -78,3 +78,23 @@ test("every DeepSeek instruction is editable and non-empty", () => {
     assert.ok(deepseekPrompts[id].label);
   }
 });
+
+import { generatePrompt, generateSize, buildH3ImageGenerateWorkflow } from "../worker/h3-image-swap.mjs";
+test("expression and hairstyle requests relax only the matching keep-clause", () => {
+  const smile = swapPrompt({ direction: "laughing, eyes closed" });
+  assert.match(smile, /Change the face to match the requested expression/);
+  assert.match(smile, /hairstyle and skin/);
+  const ponytail = swapPrompt({ direction: "hair in a long ponytail" });
+  assert.match(ponytail, /follow the requested hair change/);
+  assert.match(ponytail, /expression and gaze direction/);
+  assert.doesNotMatch(swapPrompt({ direction: "she keeps walking, hair moving in the breeze" }), /requested hair change/);
+});
+
+test("without a scene the character reference is the only image and no swap LoRA is used", () => {
+  assert.match(generatePrompt({ direction: "on a sofa" }), /character in <Picture 1>: on a sofa/);
+  assert.deepEqual(generateSize({ quality: "high" }), { width: 1088, height: 1920 });
+  const graph = buildH3ImageGenerateWorkflow({ models: { unet: "u", clip: "c", vae: "v" }, reference: "r.png", prompt: "p", width: 1088, height: 1920, seed: 1, output: "o" });
+  assert.deepEqual(graph[11].inputs.model, ["1", 0]);
+  assert.equal(Object.values(graph).filter((n) => n.class_type === "LoadImage").length, 1);
+  assert.equal(graph[9].inputs["images.image_0"][0], "8");
+});

@@ -10,7 +10,7 @@ function choose(options, pattern, label) {
   return match;
 }
 
-export function resolveH3ImageModels(info) {
+export function resolveH3ImageModels(info, { swap = true } = {}) {
   const unets = info.UNETLoader?.input?.required?.unet_name?.[0] || [];
   const clips = info.CLIPLoader?.input?.required?.clip_name?.[0] || [];
   const vaes = info.VAELoader?.input?.required?.vae_name?.[0] || [];
@@ -19,11 +19,14 @@ export function resolveH3ImageModels(info) {
     unet: choose(unets, /minimax_h3_image_pruned_int8_convrot/i, "the H3 Image model"),
     clip: choose(clips, /qwen3vl_32b_minimax_h3/i, "the H3 text encoder"),
     vae: choose(vaes, /minimax_h3_image_vae/i, "the H3 Image VAE"),
-    lora: choose(loras, /(^|\/)h3_image_character_swap_v1\.safetensors$/i, "the H3 Image character swap LoRA"),
+    lora: !swap ? undefined : choose(loras, /(^|\/)h3_image_character_swap_v1\.safetensors$/i, "the H3 Image character swap LoRA"),
   };
 }
 
 const CLOTHING = /\b(wear|wearing|outfit|dress|clothes|clothing|shirt|top|jacket|jeans|skirt|bikini|swimsuit|hoodie|coat|sweater)\b/i;
+const EXPRESSION = /\b(smil\w*|laugh\w*|grin\w*|frown\w*|pout\w*|wink\w*|expression|eyes?|gaze|glanc\w*|looking|look|stare|staring|tongue|mouth|eyebrows?|serious|surpris\w*|scream\w*|cry\w*|kiss\w*)\b/i;
+// Only an explicit hairstyle or colour change relaxes "keep the reference hair"; "hair moving in the breeze" does not.
+const HAIR = /\b(ponytail|pigtails?|bun|braids?|plaits?|fringe|bangs|curly|curls|wavy|(blonde|brunette|redhead|black|brown|pink|grey|gray|silver|red|short|long|straight)\s+hair|hair\s+(down|up|loose|tied|pulled|dyed|cut|in\s+a))\b/i;
 const REFLECTION = /\b(mirror|reflection|reflect)\b/i;
 
 // The scene's own outfit is kept unless the user's direction mentions clothing.
@@ -31,12 +34,16 @@ export function swapPrompt({ direction = "", scene = "" } = {}) {
   const text = `${scene}\n${direction}`;
   return [
     "Replace the main person in <Picture 1> with the character from <Picture 2>.",
-    "Keep their position, pose, body placement, expression and gaze direction.",
+    EXPRESSION.test(direction)
+      ? "Keep their position, pose and body placement. Change the face to match the requested expression and gaze."
+      : "Keep their position, pose, body placement, expression and gaze direction.",
     CLOTHING.test(direction)
       ? "Follow the requested clothing change."
       : "Keep the clothing from <Picture 1>; do not copy the clothing from <Picture 2>.",
     "Preserve the background and everyone else in the scene, and match the light in the source shot.",
-    "Carry over the reference character's face, hair colour, hairstyle and skin.",
+    HAIR.test(direction)
+      ? "Carry over the reference character's face and skin; follow the requested hair change."
+      : "Carry over the reference character's face, hair colour, hairstyle and skin.",
     REFLECTION.test(text) ? "Also update any mirror reflection of the person and keep held objects." : "",
     direction.trim() ? `Requested change: ${direction.trim()}` : "",
   ].filter(Boolean).join(" ");
@@ -76,5 +83,42 @@ export function buildH3ImageSwapWorkflow({ models, scene, reference, prompt, meg
     model = [id, 0];
   });
   graph[11].inputs.model = model;
+  return graph;
+}
+
+// No scene image: generate a new photo from a written description with the character
+// reference as <Picture 1>. The swap LoRA is not used because there is nothing to swap into.
+export function generatePrompt({ direction = "" } = {}) {
+  return [
+    `A candid iPhone photo of the character in <Picture 1>: ${direction.trim()}`,
+    "Keep their face, freckles, hair colour, hairstyle and skin exactly the same as in <Picture 1>.",
+    "Natural phone-photo look with slight grain and ordinary lighting, not cinematic.",
+  ].join(" ");
+}
+
+// Sizes are 9:16 and multiples of 32, matching the video stage.
+export function generateSize(shot) {
+  return (shot.still_resolution ?? shot.quality) === "standard" ? { width: 736, height: 1312 } : { width: 1088, height: 1920 };
+}
+
+export function buildH3ImageGenerateWorkflow({ models, reference, prompt, width, height, seed, steps = 6, loras = [], output }) {
+  if (!reference) throw new Error("H3 Image needs a character reference.");
+  const graph = {
+    1: { class_type: "UNETLoader", inputs: { unet_name: models.unet, weight_dtype: "default" } },
+    2: { class_type: "CLIPLoader", inputs: { clip_name: models.clip, type: "minimax", device: "default" } },
+    3: { class_type: "VAELoader", inputs: { vae_name: models.vae } },
+    8: { class_type: "LoadImage", inputs: { image: reference } },
+    9: { class_type: "MiniMaxH3ImageConditioning", inputs: { clip: ["2", 0], vae: ["3", 0], prompt, width, height, "images.image_0": ["8", 0] } },
+    10: { class_type: "ConditioningZeroOut", inputs: { conditioning: ["9", 0] } },
+    12: { class_type: "VAEDecode", inputs: { samples: ["11", 0], vae: ["3", 0] } },
+    13: { class_type: "SaveImage", inputs: { filename_prefix: output, images: ["12", 0] } },
+  };
+  let model = ["1", 0];
+  loras.forEach((lora, index) => {
+    const id = String(20 + index);
+    graph[id] = { class_type: "LoraLoaderModelOnly", inputs: { model, lora_name: lora.name, strength_model: lora.strength } };
+    model = [id, 0];
+  });
+  graph[11] = { class_type: "KSampler", inputs: { seed, steps, cfg: 1, sampler_name: "euler", scheduler: "simple", denoise: 1, model, positive: ["9", 0], negative: ["10", 0], latent_image: ["9", 1] } };
   return graph;
 }
