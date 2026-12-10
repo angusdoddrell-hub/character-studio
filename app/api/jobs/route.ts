@@ -52,6 +52,7 @@ const schema = z.discriminatedUnion("kind", [
           first_frame_id: z.uuid().optional(), location_id: z.string().max(64).default(""),
         })).min(1).max(12),
         frames_only: z.boolean().default(false),
+        lora_overrides: z.record(z.string(), z.number().min(-2).max(2).nullable()).optional(),
         indices: z.array(z.number().int().min(0).max(11)).max(12).optional(),
       }).optional(),
       loras: z.array(z.object({ asset_id: z.uuid(), stage: z.enum(["still", "video"]), weight: z.number().min(-2).max(2) })).max(8).default([]),
@@ -228,7 +229,7 @@ export async function POST(request: Request) {
       const jobSeed = p.seed ?? Math.floor(Math.random() * 2147483647);
       const identityDetails = p.use_identity_details ? String(db.get("characters", { id: p.character_id, user_id: user.id })?.preserve_details || "").trim().slice(0, 500) : "";
       if (p.cinema) {
-        const shots = prepareCinemaShots(db, user.id, p.cinema.shots, references, p.reference_limit ?? 9, loras, jobSeed, studio).map((shot: { loras: typeof p.loras }) => ({ ...shot, loras: withTriggers(shot.loras) }));
+        const shots = prepareCinemaShots(db, user.id, p.cinema.shots, references, p.reference_limit ?? 9, loras, jobSeed, studio).map((shot: { loras: typeof p.loras }) => ({ ...shot, loras: withTriggers(shot.loras.filter((lora) => p.cinema?.lora_overrides?.[lora.asset_id] !== null).map((lora) => ({ ...lora, weight: p.cinema?.lora_overrides?.[lora.asset_id] ?? lora.weight }))) }));
         checkTriggers(shots.flatMap((shot: { loras: ReturnType<typeof withTriggers> }) => shot.loras));
         return Response.json(db.enqueue(user.id, "h3", { ...p, loras, identity_details: identityDetails, reference_views: referenceViews, reference_missing: choice.missing, cinema: { ...p.cinema, shots }, references: limitCharacterReferences(references, undefined, p.reference_limit ?? 9), seed: jobSeed }, randomUUID()));
       }

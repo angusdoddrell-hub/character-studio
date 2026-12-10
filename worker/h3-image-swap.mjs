@@ -140,11 +140,22 @@ export function buildH3ImageGenerateWorkflow({ models, reference, background, pr
   return graph;
 }
 
+// What each planner camera set-up means for a still photo, so the picture is framed like a real phone photo.
+const CAMERA_PHRASES = {
+  "front-camera selfie": "A front-camera selfie taken at arm's length: her face and shoulders fill the frame, close to the lens, looking into it, the phone itself is not visible, slight wide-angle phone-lens look.",
+  "mirror selfie": "A mirror selfie: she stands facing a mirror and holds her phone in front of her, so the phone and her reflection are visible.",
+  "phone propped on a surface": "A photo from a phone propped on a surface a few steps away: a fixed, slightly low medium-wide view of her, nobody holding the camera.",
+  "held by a friend nearby": "A photo taken by a friend standing nearby: a natural medium shot of her at conversation distance.",
+  "handheld following from behind": "A handheld photo from behind her, following her as she moves, her back and the way ahead in view.",
+  "first-person POV": "A first-person view from the eyes of whoever holds the camera, her facing the lens.",
+};
+export const cameraPhrase = (camera) => CAMERA_PHRASES[camera] || "Shot as a " + camera + ".";
+
 // The opening frame of a cinema shot only needs the first moment of the action, phrased as a photo rather than a ten-second video.
 export function openingMoment(direction = "") {
   const match = /^Camera:\s*([^.]+)\.\s*([\s\S]*)$/.exec(String(direction).trim());
   const camera = match ? match[1].trim() : "";
   const rest = (match ? match[2] : String(direction)).trim();
   const first = rest.split(/(?:, then |; then | then |\. )/)[0].trim().replace(/[.\s]+$/, "");
-  return [camera ? "Shot as a " + camera + "." : "", first ? first.charAt(0).toUpperCase() + first.slice(1) + "." : ""].filter(Boolean).join(" ");
+  return [camera ? cameraPhrase(camera) : "", first ? first.charAt(0).toUpperCase() + first.slice(1) + "." : ""].filter(Boolean).join(" ");
 }
