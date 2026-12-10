@@ -46,7 +46,7 @@ import {
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { deepseek, Profile, CinemaPrompts } from "./deepseek.mjs";
-import { writeQwen, qwenModel } from "./qwen.mjs";
+import { writeQwen, qwenModel, deepseekPromptText } from "./qwen.mjs";
 import { writeCaption } from "./captions.mjs";
 import { assembleH3Directions, retainScenePrompt, splitShotDirection, addExpressionDirection, applySoundscape, addLoraTriggers, keepShotContinuous, addIdentityDetails, addReferenceIdentity } from "./h3-prompt.mjs";
 import { h3Resolution } from "../lib/h3-resolution.mjs";
@@ -541,7 +541,7 @@ async function renderH3(job, dir, override, segment) {
       if (!resolved) {
         patch(job, { stage: "Applying shot instructions with DeepSeek" });
         try {
-          resolved = await deepseek("Resolve the shot instructions against the complete overall and scene directions. Special instructions override conflicting details only; preserve all unrelated actions, setting, composition and character details. Outfit override takes priority over earlier clothing. Return image: the effective opening-frame direction, and video: the effective movement and audio direction. Do not invent new details. Do not repeat conflicting superseded directions. Do not claim to have seen images.", null, CinemaPrompts, { userId: job.user_id, jobId: job.id, purpose: "Cinema instruction resolution", editorInput: p.cinema_override });
+          resolved = await deepseek(deepseekPromptText(job.user_id, "cinema_resolve"), null, CinemaPrompts, { userId: job.user_id, jobId: job.id, purpose: "Cinema instruction resolution", editorInput: p.cinema_override });
         } catch (error) { throw Error(`DeepSeek could not apply the shot instructions: ${error.message}`); }
         patch(job, { result: { ...job.result, cinema_resolved: resolved } });
       }

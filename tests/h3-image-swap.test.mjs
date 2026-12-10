@@ -70,3 +70,11 @@ test("extra H3 Image LoRAs chain after the swap adapter into the sampler", () =>
   assert.deepEqual(graph[11].inputs.model, ["21", 0]);
   assert.equal(graph[21].inputs.strength_model, 0.8);
 });
+
+import { deepseekPrompts } from "../worker/qwen.mjs";
+test("every DeepSeek instruction is editable and non-empty", () => {
+  for (const id of ["system", "scene_prompt", "swap_variation", "shot", "cinema_overall", "long_scene", "cinema_shot", "audio", "cinema_resolve", "caption", "image", "video", "profile"]) {
+    assert.ok(deepseekPrompts[id]?.text.length > 40, id);
+    assert.ok(deepseekPrompts[id].label);
+  }
+});

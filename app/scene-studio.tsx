@@ -36,6 +36,52 @@ function SceneLoraEditor({ category, assets, busy, update }: { category: Categor
   </details>;
 }
 
+// Shrinks a scene image to a small JPEG so DeepSeek can look at it.
+async function sceneJpeg(url: string) {
+  const image = new Image();
+  image.crossOrigin = "anonymous";
+  await new Promise<void>((resolve, reject) => { image.onload = () => resolve(); image.onerror = () => reject(new Error("Could not load the scene image.")); image.src = url; });
+  for (const [side, quality] of [[896, 0.8], [640, 0.7], [448, 0.6]] as const) {
+    const scale = Math.min(1, side / Math.max(image.naturalWidth, image.naturalHeight));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    canvas.getContext("2d")!.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const data = canvas.toDataURL("image/jpeg", quality);
+    if (data.length <= 480000) return data;
+  }
+  throw new Error("Scene image is too large to send.");
+}
+
+function ScenePromptEditor({ category, imageUrl, busy, update }: { category: Category; imageUrl?: string; busy: boolean; update: (action: () => Promise<void>) => Promise<void> }) {
+  const [text, setText] = useState(category.prompt);
+  const [hint, setHint] = useState("");
+  const [writing, setWriting] = useState("");
+  const [error, setError] = useState("");
+  async function write(mode: "image" | "refine" | "alternate") {
+    setWriting(mode); setError("");
+    try {
+      const image = mode === "image" && imageUrl ? await sceneJpeg(imageUrl) : undefined;
+      const result = await json("/api/scene-prompt", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ categoryId: category.id, mode, draft: text, hint, image }) });
+      setText(String(result.suggestion).slice(0, 4000));
+    } catch (e) { setError(e instanceof Error ? e.message : "DeepSeek could not write a prompt."); }
+    finally { setWriting(""); }
+  }
+  const working = Boolean(writing);
+  return <form onSubmit={(event) => { event.preventDefault(); void update(async () => { await json("/api/scene-library", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "save_prompt", categoryId: category.id, prompt: text }) }); }); }}>
+    <label>Scene prompt<textarea value={text} onChange={(event) => setText(event.target.value)} maxLength={4000} rows={4} disabled={working} placeholder="Describe the setting, pose, action or camera direction for this scene…" /></label>
+    <small>Used with any image in this scene. Your shot prompt can add specific directions. The DeepSeek writer's instructions are editable in Settings → DeepSeek prompts.</small>
+    <label>Optional guidance for DeepSeek<input value={hint} onChange={(event) => setHint(event.target.value)} maxLength={500} disabled={working} placeholder="e.g. keep it candid, she is mid-laugh, mention the window light" /></label>
+    <div className="profile-actions">
+      <button type="button" className="secondary" disabled={busy || working || !imageUrl} title={imageUrl ? "" : "Add an image to this scene first"} onClick={() => void write("image")}>{writing === "image" ? "Looking at the image…" : "✧ Write from image"}</button>
+      <button type="button" className="secondary" disabled={busy || working || !text.trim()} onClick={() => void write("refine")}>{writing === "refine" ? "Improving…" : "✧ Improve my draft"}</button>
+      <button type="button" className="secondary" disabled={busy || working || !text.trim()} onClick={() => void write("alternate")}>{writing === "alternate" ? "Rewording…" : "✧ Another version"}</button>
+      <button type="submit" disabled={busy || working}>Save scene prompt</button>
+    </div>
+    {error && <p role="alert">{error}</p>}
+  </form>;
+}
+
 export default function SceneStudio() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [images, setImages] = useState<SceneImage[]>([]);
@@ -80,15 +126,7 @@ export default function SceneStudio() {
     {categories.map((category) => <article className="scene-card" key={category.id}>
       <div className="scene-card-heading"><div><span className="lora-eyebrow">SCENE</span><h3>{category.name}</h3></div><span className="scene-count">{images.filter((image) => image.category_id === category.id).length} images</span></div>
       <details><summary>Manage scene</summary><form onSubmit={(event) => { event.preventDefault(); const next = String(new FormData(event.currentTarget).get("name") || ""); void update(async () => { await json("/api/scene-library", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "rename", categoryId: category.id, name: next }) }); }); }}><label>Scene name<input name="name" defaultValue={category.name} maxLength={100} required /></label><button className="secondary" disabled={busy}>Rename</button></form><button type="button" className="media-delete" disabled={busy} onClick={() => { if (window.confirm(`Delete “${category.name}”? Its images remain in the media library.`)) void update(async () => { await json("/api/scene-library", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "delete", categoryId: category.id }) }); }); }}>Delete scene</button></details>
-      <form onSubmit={(event) => {
-        event.preventDefault();
-        const prompt = String(new FormData(event.currentTarget).get("prompt") || "");
-        void update(async () => { await json("/api/scene-library", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "save_prompt", categoryId: category.id, prompt }) }); });
-      }}>
-        <label>Scene prompt<textarea name="prompt" defaultValue={category.prompt} maxLength={4000} rows={3} placeholder="Describe the setting, pose, action or camera direction for this scene…" /></label>
-        <small>Used with any image in this scene. Your shot prompt can add specific directions.</small>
-        <button type="submit" disabled={busy}>Save scene prompt</button>
-      </form>
+      <ScenePromptEditor key={category.id + category.prompt} category={category} imageUrl={(() => { const first = images.find((image) => image.category_id === category.id && !image.trashed); return first ? urls[first.asset_id] : undefined; })()} busy={busy} update={update} />
       <SceneLoraEditor key={JSON.stringify(category.lora_settings)} category={category} assets={assets} busy={busy} update={update} />
       <label>Add image<input type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void update(() => upload(category.id, file)); }} /></label>
       <MediaPicker kind="image" label="Choose a saved image for this scene" disabled={busy} onSelect={(item) => void update(async () => { await json("/api/scene-library", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "add_image", categoryId: category.id, assetId: item.id }) }); })} />

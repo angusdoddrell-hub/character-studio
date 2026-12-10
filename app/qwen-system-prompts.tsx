@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 
-type Prompt = { id: string; label: string; text: string; defaultText: string };
+type Prompt = { id: string; label: string; text: string; defaultText: string; group?: string; hint?: string };
 
 export default function QwenSystemPrompts({ provider = "qwen" }: { provider?: "qwen" | "deepseek" }) {
   const [prompts, setPrompts] = useState<Prompt[]>([]);
@@ -12,7 +12,7 @@ export default function QwenSystemPrompts({ provider = "qwen" }: { provider?: "q
   useEffect(() => {
     const controller = new AbortController();
     void fetch(`/api/prompts/${provider}`, { cache: "no-store", signal: controller.signal }).then(async (response) => {
-      if (!response.ok) throw Error("Could not load Qwen system prompts.");
+      if (!response.ok) throw Error("Could not load system prompts.");
       const data = await response.json();
       if (!controller.signal.aborted) setPrompts(data.prompts);
     }).catch((error) => { if (!controller.signal.aborted) setNotice(error.message); });
@@ -41,10 +41,14 @@ export default function QwenSystemPrompts({ provider = "qwen" }: { provider?: "q
 
   return <section className="settings-panel">
     <h2>{provider === "qwen" ? "Qwen" : "DeepSeek"} prompts</h2>
-    {prompts.map((prompt) => <details key={prompt.id}>
-      <summary>{prompt.label}</summary>
+    {provider === "deepseek" && <p>Every instruction the app sends to DeepSeek is listed here. Edits apply to the next request; Restore default undoes them.</p>}
+    {prompts.map((prompt, index) => <Fragment key={prompt.id}>
+      {prompt.group && prompt.group !== prompts[index - 1]?.group && <h3>{prompt.group}</h3>}
+      <details>
+      <summary>{prompt.label}{prompt.text !== prompt.defaultText ? " · edited" : ""}</summary>
+      {prompt.hint && <small>{prompt.hint}</small>}
       <label className="qwen-system-field">{prompt.label} system prompt
-        <textarea rows={5} maxLength={6000} value={drafts[prompt.id] ?? prompt.text}
+        <textarea rows={prompt.text.length > 500 ? 12 : 5} maxLength={6000} value={drafts[prompt.id] ?? prompt.text}
           onChange={(event) => setDrafts((current) => ({ ...current, [prompt.id]: event.target.value }))}
           disabled={busy === prompt.id} />
       </label>
@@ -52,7 +56,7 @@ export default function QwenSystemPrompts({ provider = "qwen" }: { provider?: "q
         <button type="button" disabled={Boolean(busy) || !drafts[prompt.id]?.trim() || drafts[prompt.id] === prompt.text} onClick={() => void save(prompt)}>Save prompt</button>
         <button type="button" className="secondary" disabled={Boolean(busy) || (prompt.text === prompt.defaultText && drafts[prompt.id] === undefined)} onClick={() => void save(prompt, true)}>Restore default</button>
       </div>
-    </details>)}
+    </details></Fragment>)}
     {notice && <p role="status">{notice}</p>}
   </section>;
 }

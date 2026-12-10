@@ -180,6 +180,8 @@ export default function H3Studio({ initialCharacterId, characters, loras, userId
   const [sceneUrl, setSceneUrl] = useState("");
   const [brief, setBrief] = useState("");
   const [audioDirection, setAudioDirection] = useState("");
+  const [suggestingChange, setSuggestingChange] = useState(false);
+  const [lastChange, setLastChange] = useState("");
   const [quality, setQuality] = useState<Resolution>("high");
   const [stillResolution, setStillResolution] = useState<Resolution | "match">("match");
   const [seconds, setSeconds] = useState("5");
@@ -389,6 +391,17 @@ export default function H3Studio({ initialCharacterId, characters, loras, userId
     setSceneLoraStatus("Saved scene LoRAs loaded. You can still change them before generating.");
   }
 
+  async function suggestChange() {
+    setSuggestingChange(true);
+    setError("");
+    try {
+      const result = await request("/api/swap-variation", { sceneId: sceneId || undefined, current: brief });
+      const change = String(result.suggestion);
+      setBrief((current) => (lastChange && current.includes(lastChange) ? current.replace(lastChange, change) : [current.trim(), change].filter(Boolean).join(current.trim() ? ". " : "")).slice(0, 2000));
+      setLastChange(change);
+    } catch (e) { setError((e as Error).message); }
+    finally { setSuggestingChange(false); }
+  }
   async function suggestScene() {
     if (!character) return;
     setSuggesting(true);
@@ -503,6 +516,7 @@ export default function H3Studio({ initialCharacterId, characters, loras, userId
         {!cinema && sceneId && !scenes.find((item) => item.id === sceneId)?.prompt && <p className={styles.previewNote}>This scene has no saved prompt. You can add one in the Scene library.</p>}
         <label>{cinema ? "Overall prompt (optional)" : "Shot direction (optional)"}<textarea name="brief" rows={4} maxLength={2000} value={brief} disabled={suggesting || suggestingAudio || planningScene || suggestingShot !== null} onChange={(event) => setBrief(event.target.value)} placeholder="She turns toward the camera as the city lights flicker on." /></label>
         <button type="button" className={`secondary ${styles.suggest}`} disabled={!character || disabled} onClick={() => void suggestScene()}>{suggesting ? "DeepSeek is writing…" : cinema ? "Suggest overall prompt" : "Suggest shot direction"}</button>
+        {!cinema && stillMethod === "swap" && <button type="button" className={`secondary ${styles.suggest}`} disabled={!character || disabled || suggestingChange} title="Adds a subtle change, such as expression or gaze, so repeat frames differ slightly" onClick={() => void suggestChange()}>{suggestingChange ? "DeepSeek is thinking…" : "✧ Suggest a small change"}</button>}
         <details className={styles.advanced}>
           <summary>Sound direction (optional)</summary>
           <p className={styles.previewNote}>Describe ambience, movement and non-verbal sounds. Leave blank for subtle, scene-appropriate audio. Put any spoken dialogue in the shot direction.</p>
