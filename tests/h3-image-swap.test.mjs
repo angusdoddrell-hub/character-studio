@@ -98,3 +98,14 @@ test("without a scene the character reference is the only image and no swap LoRA
   assert.equal(Object.values(graph).filter((n) => n.class_type === "LoadImage").length, 1);
   assert.equal(graph[9].inputs["images.image_0"][0], "8");
 });
+
+test("quality steps are ascending, 9:16 and 32-aligned, and only Draft uses a 1 MP first frame", async () => {
+  const { h3Resolutions } = await import("../lib/h3-resolution.mjs");
+  const sizes = Object.values(h3Resolutions);
+  sizes.forEach(({ width, height }, index) => {
+    assert.equal(width % 32, 0); assert.equal(height % 32, 0);
+    assert.ok(Math.abs(width / height - 9 / 16) < 0.01);
+    if (index) assert.ok(width > sizes[index - 1].width);
+  });
+  for (const key of Object.keys(h3Resolutions)) assert.equal(swapMegapixels({ quality: key }), key === "standard" ? 1 : 2);
+});

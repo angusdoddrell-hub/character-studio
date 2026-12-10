@@ -17,6 +17,8 @@ type Lora = { id: string; name: string; default_weight?: number | null };
 type LoraRow = { id: string; stage: "still" | "video"; asset_id: string; weight: string; bypassed?: boolean };
 type CinemaShot = { scene_id: string; direction: string; seconds: number; clothing: string };
 type Resolution = keyof typeof h3Resolutions;
+const qualitySteps = [["standard", "Draft", "Fast test. Rough detail, small first frame."], ["low", "Low", "Quick and usable for checking motion."], ["medium", "Medium", "Balanced for most clips."], ["good", "Good", "Sharper detail, still reasonably fast."], ["high", "High", "Recommended. Full-detail video and first frame."], ["max", "Max", "Slowest. Most detail; needs the most GPU memory."]] as const;
+
 type PassProgress = {
   total: number;
   done: string[];
@@ -242,8 +244,8 @@ export default function H3Studio({ initialCharacterId, characters, loras, userId
         if (typeof saved.audioDirection === "string") setAudioDirection(saved.audioDirection.slice(0, 800));
         if (typeof saved.sceneId === "string") setSceneId(saved.sceneId);
         if (typeof saved.sceneAsset === "string") setSceneAsset(saved.sceneAsset);
-        if (saved.replacementDefaultsVersion === 1 && (saved.quality === "high" || saved.quality === "standard")) setQuality(saved.quality);
-        if (saved.replacementDefaultsVersion === 1 && (saved.stillResolution === "high" || saved.stillResolution === "standard")) setStillResolution(saved.stillResolution);
+        if (saved.replacementDefaultsVersion === 1 && saved.quality in h3Resolutions) setQuality(saved.quality);
+        if (saved.replacementDefaultsVersion === 1 && saved.stillResolution in h3Resolutions) setStillResolution(saved.stillResolution);
         if (["2", "5", "10"].includes(saved.seconds)) setSeconds(saved.seconds);
         if (saved.replacementDefaultsVersion === 1 && [1, 2, 9].includes(saved.referenceLimit)) setReferenceLimit(saved.referenceLimit);
         if (["fast", "full"].includes(saved.stillQuality)) setStillQuality(saved.stillQuality);
@@ -529,24 +531,16 @@ export default function H3Studio({ initialCharacterId, characters, loras, userId
         </details>
         <fieldset className={styles.qualitySettings}>
           <legend>Render quality</legend>
-          <div className={styles.presets}>
-            {(["quick", "standard", "high"] as const).map((preset) => {
-              const quick = cinema ? cinemaShots.every((shot) => shot.seconds === 2) : seconds === "2";
-              const selected = stillResolution === "match" && (preset === "quick" ? quality === "standard" && quick : quality === preset && (preset !== "standard" || !quick));
-              return <button type="button" key={preset} className="secondary" aria-pressed={selected} onClick={() => {
-                setQuality(preset === "high" ? "high" : "standard");
-                setStillResolution("match");
-                if (preset === "quick") { setSeconds("2"); setReferenceLimit(2); setReferenceMode("front_back"); setManualReferences([]); if (cinema) setCinemaShots((shots) => shots.map((shot) => ({ ...shot, seconds: 2 }))); }
-              }}>{preset === "quick" ? "Quick test" : preset === "standard" ? "Standard" : "High"}</button>;
-            })}
+          <div className={styles.qualitySlider}>
+            <input type="range" min={0} max={qualitySteps.length - 1} step={1} aria-label="Render quality" aria-valuetext={qualitySteps[Math.max(0, qualitySteps.findIndex(([id]) => id === quality))][1]} value={Math.max(0, qualitySteps.findIndex(([id]) => id === quality))} onChange={(event) => { setQuality(qualitySteps[Number(event.target.value)][0] as Resolution); setStillResolution("match"); }} />
+            <div className={styles.qualityTicks} aria-hidden="true">{qualitySteps.map(([id, label]) => <span key={id} data-active={id === quality}>{label}</span>)}</div>
+            <p className={styles.qualityHint}><strong>{qualitySteps.find(([id]) => id === quality)?.[1]}</strong> · {h3Resolutions[quality].width} × {h3Resolutions[quality].height} · {qualitySteps.find(([id]) => id === quality)?.[2]}</p>
           </div>
-          <div className={styles.options}>
-          <label>Video resolution<select value={quality} onChange={(event) => setQuality(event.target.value as Resolution)}>
-            {Object.entries(h3Resolutions).map(([id, { width, height }]) => <option key={id} value={id}>{width} × {height}</option>)}
-          </select></label>
           {!cinema && <label>Length<select name="seconds" value={seconds} onChange={(event) => setSeconds(event.target.value)}><option value="2">Two-second test</option><option value="5">5 seconds</option><option value="10">10 seconds</option></select></label>}
+          <details className={styles.advanced}><summary>Advanced options</summary>
+          <div className={styles.options}>
           <label className={styles.stillResolution}>First-frame resolution<select value={stillResolution} onChange={(event) => setStillResolution(event.target.value as Resolution | "match")}>
-            <option value="match">Match video resolution</option>
+            <option value="match">Match quality setting</option>
             {Object.entries(h3Resolutions).map(([id, { width, height }]) => <option key={id} value={id}>{width} × {height}</option>)}
           </select></label>
           <label>Character references<select value={referenceMode} onChange={(event) => { setReferenceMode(event.target.value as typeof referenceMode); setManualReferences([]); }}><option value="identity_pair">Front + three-quarter · tested</option><option value="front_back">Front + back</option><option value="four_views">Front + back + portrait + side</option><option value="all">All available</option></select></label>
@@ -562,6 +556,7 @@ export default function H3Studio({ initialCharacterId, characters, loras, userId
           <details className={styles.segmentEditor}><summary>Choose references manually</summary><small>Choose images to override the view set. Clear all to use the selected set.</small>{availableRefs.map((id, index) => <label className={styles.checkbox} key={id}><input type="checkbox" checked={validManual.includes(id)} onChange={(event) => setManualReferences((items) => event.target.checked ? [...items.filter((item) => availableRefs.includes(item)), id] : items.filter((item) => item !== id))} />{id === character?.assetId ? "Original" : `Reference ${index + 1}`} · {refLabels.find((item) => item.asset_id === id)?.view?.replace("_", " ") || "unlabeled"}</label>)}</details>
           <label className={styles.checkbox}><input type="checkbox" checked={useIdentityDetails} onChange={(event) => setUseIdentityDetails(event.target.checked)} /> Include saved distinguishing details in the prompts</label>{useIdentityDetails && <small>{character?.preserveDetails?.trim() || "No details saved yet. Add a few visible details in the character profile, such as glasses or distinctive markings."}</small>}<small>Reference images guide appearance. The AI-written profile is not sent; add only details you want to emphasize.</small>
           <small>{stillMethod === "swap" && !cinema ? "H3 Image edits the scene image directly: it keeps the scene and swaps in your character from the first reference. Without a scene it writes a new photo from your shot direction instead, using your character as the reference. Uses 6 steps at about 1 MP (standard) or 2 MP (high), and its own LoRA; first-frame LoRAs are not applied." : stillMethod === "replacement" && !cinema ? "Replacement uses the scene as an experimental video reference and 8 accelerated steps. Its adapters download to the pod when first needed." : "The scene image uses its own reference slot. Full first frames use 20 steps; fast drafts and video use 8."}</small>
+          </details>
         </fieldset>
         {!cinema && <details className={styles.advanced}><summary>Use a saved image as the first frame{firstFrameId ? " · selected" : ""}</summary><p className={styles.previewNote}>Animate an image from your library, such as one made with Qwen. H3 will skip its opening-frame render.</p><MediaPicker kind="image" label="Choose first frame" disabled={disabled} onSelect={(item) => { setFirstFrameId(item.id); setFirstFrameName(item.name); setFirstFrameUrl(item.url); }} />{firstFrameId && <div className={styles.savedFrame}>{firstFrameUrl && <img src={firstFrameUrl} alt="Selected first frame" />}<span>{firstFrameName || "Saved image selected"}</span><button type="button" className="secondary" onClick={() => { setFirstFrameId(""); setFirstFrameName(""); }}>Clear</button></div>}</details>}
         {cinema && <div className={styles.longScene}>
@@ -599,9 +594,9 @@ export default function H3Studio({ initialCharacterId, characters, loras, userId
         </div>}
         <label className={styles.checkbox}><input type="checkbox" checked={captionOutput}
           onChange={(event) => setAutoCaption(event.target.checked)} disabled={busy} /> Add AI caption</label>
-        {captionOutput && <label>Caption provider<select value={captionProvider} onChange={(event) => setCaptionProvider(event.target.value as "auto" | "openai")}><option value="auto">Default (DeepSeek / Qwen)</option><option value="openai">OpenAI</option></select></label>}
+        {captionOutput && <label>Caption provider<select value={captionProvider} onChange={(event) => setCaptionProvider(event.target.value as "auto" | "openai")}><option value="auto">Default (DeepSeek)</option><option value="openai">OpenAI</option></select></label>}
         {!cinema && <details className={styles.advanced}>
-          <summary>LoRAs</summary>
+          <summary>LoRAs{loraRows.length ? ` · ${loraRows.length}` : ""}</summary>
           <a href="/?library=loras">Upload or manage LoRA files</a>
           <p>Select compatible LoRAs for each stage, with up to eight total. Cinema custom shots use these selections; saved scenes use their own saved LoRAs.</p>
           <div className={styles.loraSceneActions}>
@@ -611,26 +606,30 @@ export default function H3Studio({ initialCharacterId, characters, loras, userId
           <small className={styles.previewNote}>{sceneId ? "Load replaces the current selections and bypass settings. Saving an empty list clears the scene’s selection." : "Choose a scene to save or load its LoRA selection."}</small>
           {sceneLoraStatus && <p role="status" className={styles.previewNote}>{sceneLoraStatus}</p>}
           {(["still", "video"] as const).map((stage) => <section key={stage}>
-            <h3>{stage === "still" ? "Opening frame · Ref2VA" : "Video · FL2VA"}</h3>
-            <label className={styles.checkbox}><input type="checkbox" checked={bypass[stage]} disabled={disabled} onChange={(event) => setBypass((value) => ({ ...value, [stage]: event.target.checked }))} /> Bypass {stage === "still" ? "opening-frame" : "video"} LoRAs</label>
-            {bypass[stage] && <p className={styles.previewNote}>Selections are saved below but won’t be used in this stage.</p>}
-            {loraRows.filter((row) => row.stage === stage).map((row, index) => <div className={styles.loraRow} key={row.id}>
-              <label>LoRA {index + 1}
-                <select required={!bypass[stage] && !row.bypassed} value={row.asset_id} disabled={disabled || bypass[stage] || row.bypassed} onChange={(event) => setLoraRows((rows) => rows.map((item) => item.id === row.id ? { ...item, asset_id: event.target.value, weight: String(loras.find((lora) => lora.id === event.target.value)?.default_weight ?? 0.8) } : item))}>
+            <header className={styles.loraStageHeader}>
+              <h3>{stage === "still" ? "Opening frame" : "Video"}</h3>
+              <label className={styles.switch} title={bypass[stage] ? "These LoRAs are switched off for this stage" : "Switch off every LoRA in this stage"}><input type="checkbox" role="switch" checked={!bypass[stage]} disabled={disabled} onChange={(event) => setBypass((value) => ({ ...value, [stage]: !event.target.checked }))} /><span>{bypass[stage] ? "Off" : "On"}</span></label>
+            </header>
+            {bypass[stage] && <p className={styles.previewNote}>Selections are kept but won’t be used in this stage.</p>}
+            {!loraRows.some((row) => row.stage === stage) && <p className={styles.loraEmpty}>No LoRAs for the {stage === "still" ? "opening frame" : "video"}.</p>}
+            {loraRows.filter((row) => row.stage === stage).map((row, index) => <div className={styles.loraCard} data-off={bypass[stage] || row.bypassed} key={row.id}>
+              <div className={styles.loraTop}>
+                <select aria-label={`${stage === "still" ? "Opening-frame" : "Video"} LoRA ${index + 1}`} required={!bypass[stage] && !row.bypassed} value={row.asset_id} disabled={disabled || bypass[stage] || row.bypassed} onChange={(event) => setLoraRows((rows) => rows.map((item) => item.id === row.id ? { ...item, asset_id: event.target.value, weight: String(loras.find((lora) => lora.id === event.target.value)?.default_weight ?? 0.8) } : item))}>
                   <option value="">Choose a LoRA</option>
                   {row.asset_id && !loras.some((item) => item.id === row.asset_id) && <option value={row.asset_id} disabled>LoRA no longer available — remove this row</option>}
                   {loras.map((item) => <option key={item.id} value={item.id} disabled={loraRows.some((other) => other.id !== row.id && other.stage === stage && other.asset_id === item.id)}>{item.name}</option>)}
                 </select>
-              </label>
-              <label>Weight<input type="number" value={row.weight} min={-2} max={2} step="0.05" required={!bypass[stage] && !row.bypassed} disabled={disabled || bypass[stage] || row.bypassed} onChange={(event) => setLoraRows((rows) => rows.map((item) => item.id === row.id ? { ...item, weight: event.target.value } : item))} /></label>
-              <label className={styles.loraToggle} title={row.bypassed ? "Enable LoRA" : "Bypass LoRA"}>
-                <span>Use</span><input type="checkbox" checked={!row.bypassed} disabled={disabled} aria-label={`Use ${stage === "still" ? "opening-frame" : "video"} LoRA ${index + 1}`} onChange={(event) => setLoraRows((rows) => rows.map((item) => item.id === row.id ? { ...item, bypassed: !event.target.checked } : item))} />
-              </label>
-              <button type="button" className={styles.removeLora} aria-label={`Remove ${stage === "still" ? "opening-frame" : "video"} LoRA ${index + 1}`} title="Remove LoRA" disabled={disabled} onClick={() => setLoraRows((rows) => rows.filter((item) => item.id !== row.id))}>
-                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 7h16M10 3h4l1 4H9l1-4ZM6 7l1 13h10l1-13M10 11v5M14 11v5" /></svg>
-              </button>
+                <label className={styles.switch} title={row.bypassed ? "Enable LoRA" : "Bypass LoRA"}><input type="checkbox" role="switch" checked={!row.bypassed} disabled={disabled} aria-label={`Use ${stage === "still" ? "opening-frame" : "video"} LoRA ${index + 1}`} onChange={(event) => setLoraRows((rows) => rows.map((item) => item.id === row.id ? { ...item, bypassed: !event.target.checked } : item))} /></label>
+                <button type="button" className={styles.removeLora} aria-label={`Remove ${stage === "still" ? "opening-frame" : "video"} LoRA ${index + 1}`} title="Remove LoRA" disabled={disabled} onClick={() => setLoraRows((rows) => rows.filter((item) => item.id !== row.id))}>
+                  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 7h16M10 3h4l1 4H9l1-4ZM6 7l1 13h10l1-13M10 11v5M14 11v5" /></svg>
+                </button>
+              </div>
+              <div className={styles.loraWeight}>
+                <input type="range" min={-2} max={2} step={0.05} aria-label="Weight" value={Number(row.weight) || 0} disabled={disabled || bypass[stage] || row.bypassed} onChange={(event) => setLoraRows((rows) => rows.map((item) => item.id === row.id ? { ...item, weight: event.target.value } : item))} />
+                <input type="number" aria-label="Weight value" value={row.weight} min={-2} max={2} step="0.05" required={!bypass[stage] && !row.bypassed} disabled={disabled || bypass[stage] || row.bypassed} onChange={(event) => setLoraRows((rows) => rows.map((item) => item.id === row.id ? { ...item, weight: event.target.value } : item))} />
+              </div>
             </div>)}
-            <button type="button" className="secondary" disabled={disabled || loraRows.length >= 8 || !loras.length} onClick={() => { const id = String(++nextLoraId.current); setLoraRows((rows) => [...rows, { id, stage, asset_id: "", weight: "0.8" }]); }}>Add {stage === "still" ? "opening-frame" : "video"} LoRA</button>
+            <button type="button" className="secondary" disabled={disabled || loraRows.length >= 8 || !loras.length} onClick={() => { const id = String(++nextLoraId.current); setLoraRows((rows) => [...rows, { id, stage, asset_id: "", weight: "0.8" }]); }}>+ Add a LoRA</button>
           </section>)}
         </details>}
         <div className={styles.actions}>

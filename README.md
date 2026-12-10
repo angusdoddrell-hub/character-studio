@@ -22,6 +22,16 @@ Install three files from **Settings → Pod models → H3 Image · character swa
 
 First-frame LoRAs from the library are applied to this workflow only when their name starts with `[H3 Image]`, because Ref2VA adapters are not compatible with H3 Image. The MiniMax H3 Image community licence applies to these models.
 
+## Generation settings
+
+The Generation and Cinema tabs show only what you normally change: character, scene, shot direction, a **Render quality** slider and the clip length. Everything else is under **Advanced options**.
+
+Render quality has six steps, all 9:16: Draft (288 × 512), Low (384 × 672), Medium (448 × 800), Good (512 × 896), **High (576 × 1024, the default)** and Max (704 × 1248). Every step above Draft also gets a full 2 MP first frame, so a lower step only lowers the video resolution and the opening frame stays sharp. Draft keeps a 1 MP first frame for fast tests. Advanced options hold the first-frame resolution override, character reference choice and limit, seed, first-frame workflow, phone finish and identity details. The recommended defaults are the H3 Image swap with phone finish on.
+
+LoRAs are one panel per stage (Opening frame, Video). Each LoRA is a card with a name picker, a weight slider with a number box, an on/off switch and a remove button; each stage has its own master switch.
+
+Other changes: the **Library** tab lists every finished video and first frame, filterable by character, with a Post button that adds an item to the character's Instagram-style grid on the Characters tab. The Images tab is now **Captions**, with the caption-band editor first. DeepSeek prompts are tuned for the API (temperature 1.0 for extraction, 1.3 for creative writing, one retry on blank JSON); Qwen controls are gone from the prompts page and the caption editors.
+
 ## Cinema and reference enhancement
 
 Use **Characters** to label reference images as front, back, portrait, side or three-quarter, and mark a preferred image for each view. Generation and Cinema offer front/back, four-view and all-reference presets; you can also select individual images. When a view is missing, the studio falls back to the original character image and shows a warning. H3's reference limit still applies.

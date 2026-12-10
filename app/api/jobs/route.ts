@@ -1,4 +1,5 @@
 import { context, failure } from "@/lib/server";
+import { h3ResolutionKeys } from "@/lib/h3-resolution.mjs";
 import { renderSettings, validateRender } from "@/lib/job-schema";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
@@ -25,8 +26,8 @@ const schema = z.discriminatedUnion("kind", [
       character_id: z.uuid(), category_id: z.uuid().optional(), scene_asset_id: z.uuid().optional(),
       first_frame_id: z.uuid().optional(), brief: z.string().trim().max(2000).default(""),
       preview_job_id: z.uuid().optional(),
-      seconds: z.number().int().min(2).max(10), quality: z.enum(["standard", "high"]),
-      still_resolution: z.enum(["standard", "high"]).optional(),
+      seconds: z.number().int().min(2).max(10), quality: z.enum(h3ResolutionKeys as [string, ...string[]]),
+      still_resolution: z.enum(h3ResolutionKeys as [string, ...string[]]).optional(),
       reference_limit: z.union([z.literal(1), z.literal(2), z.literal(9)]).optional(),
       reference_mode: z.enum(["identity_pair", "front_back", "four_views", "all"]).optional(),
       reference_ids: z.array(z.uuid()).max(50).optional(),
