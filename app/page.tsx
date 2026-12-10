@@ -19,6 +19,8 @@ import PodModels from "./pod-models";
 import CharacterReferences from "./character-references";
 import CharacterMedia from "./character-media";
 import H3Studio from "./h3-studio";
+import CinemaStudio from "./cinema-studio";
+import StudioLoras from "./studio-loras";
 import VideoCaptionEditor from "./video-caption-editor";
 import MediaPicker, { assignMedia } from "./media-picker";
 import QwenSystemPrompts from "./qwen-system-prompts";
@@ -959,9 +961,8 @@ export default function Studio() {
             />
           )}
           {tab === "Cinema" && session && (
-            <H3Studio key={`cinema-${session.user.id}`} cinemaOnly userId={session.user.id} initialCharacterId={generationCharacter}
-              characters={characters.map((item) => ({ id: item.id, name: item.name, assetId: item.asset_id, image: asset(item.asset_id)?.url, preserveDetails: item.preserve_details }))}
-              loras={assets.filter((item) => item.kind === "lora")} />
+            <CinemaStudio key={`cinema-${session.user.id}`} userId={session.user.id} initialCharacterId={generationCharacter}
+              characters={characters.map((item) => ({ id: item.id, name: item.name, image: asset(item.asset_id)?.url }))} />
           )}
           {tab === "Enhance" && session && <ReferenceEnhancer userId={session.user.id} characters={characters.map(({ id, name }) => ({ id, name }))} />}
           {tab === "Image generator" && !authLoading && (
@@ -1179,6 +1180,7 @@ export default function Studio() {
           {tab === "LoRA library" && (
             <section className="lora-library">
               <div className="lora-library-intro"><div><span className="lora-eyebrow">YOUR ADAPTERS</span><h2>LoRA library</h2><p>Keep your adapters and their settings in one place.</p></div><button type="button" disabled={!session} onClick={() => setModal("lora")}>Upload a LoRA</button></div>
+              {session && <StudioLoras assets={assets} />}
               <details className="lora-import"><summary>Import from a download link</summary>
               <form className="lora-import-form" onSubmit={(event) => {
                 event.preventDefault();

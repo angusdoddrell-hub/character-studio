@@ -70,7 +70,7 @@ await mkdir(path.dirname(pidFile), { recursive: true });
 await writeFile(pidFile, String(process.pid));
 let ready = !remote,
   podOnline = !remote,
-  engines = remote ? [] : [...config.engines, "h3-cancellation-v1", "openai-captions-v1", "h3-long-scene-v1", "h3-cinema-v1"],
+  engines = remote ? [] : [...config.engines, "h3-cancellation-v1", "openai-captions-v1", "h3-long-scene-v1", "h3-cinema-v1", "h3-cinema-v2"],
   stopping = false;
 process.on("SIGTERM", () => (stopping = true));
 process.on("SIGINT", () => (stopping = true));
@@ -746,6 +746,76 @@ async function renderH3(job, dir, override, segment) {
   }
 }
 
+// Cinema renders every opening frame first (H3 Image only), then every video, so each model loads once.
+// Shots may arrive with an approved first_frame_id from the storyboard; those frames are not redone.
+async function renderCinema(job, dir) {
+  const p = job.payload;
+  const shots = p.cinema.shots;
+  const character = owned("characters", p.character_id, job.user_id);
+  if (!job.result?.long_scene) {
+    patch(job, { result: { ...job.result, long_scene: { current_key: "", segments: shots.map((shot) => ({ asset_id: randomUUID(), end_frame_id: randomUUID(), opening_frame_id: shot.first_frame_id || randomUUID(), frame_done: Boolean(shot.first_frame_id), done: false })) } } });
+  }
+  const shotPayload = (index, extra) => {
+    const shot = shots[index];
+    const brief = [shot.scene_asset_id ? "" : (shot.location ? `Setting: ${shot.location}.` : ""), shot.clothing ? `Wearing ${shot.clothing}.` : "", shot.direction].filter(Boolean).join(" ");
+    return { ...p, brief, seconds: shot.seconds, still_method: "swap", scene_prompt: shot.scene_prompt, scene_asset_id: shot.scene_asset_id || undefined,
+      continuity_asset_id: undefined, references: shot.references, loras: shot.loras, cinema_override: undefined, auto_caption: false,
+      audio_direction: shot.sound || p.audio_direction || "", seed: (p.seed + index) % 2147483647, ...extra };
+  };
+  const begin = (key) => {
+    const state = job.result.long_scene;
+    if (state.current_key === key) return;
+    if (job.prompt_id || job.result?.submission_started) throw Error("A previous shot may still be running on the pod. Check its queue before retrying.");
+    patch(job, { result: { ...job.result, long_scene: { ...state, current_key: key }, prompts: null, cinema_resolved: null, render_progress: {}, planned_video_nodes: null } });
+  };
+  const update = (index, values) => {
+    const state = job.result.long_scene;
+    patch(job, { prompt_id: null, result: { ...job.result, submission_started: false, long_scene: { ...state, segments: state.segments.map((item, i) => i === index ? { ...item, ...values } : item) } } });
+  };
+  for (let index = 0; index < shots.length; index++) {
+    const segment = job.result.long_scene.segments[index];
+    if (segment.frame_done) continue;
+    await checkCancellation(job);
+    begin(`frame:${index}`);
+    patch(job, { stage: `Opening frame for shot ${index + 1} of ${shots.length}` });
+    await renderH3(job, dir, shotPayload(index, { still_only: true, shot_frame_id: segment.opening_frame_id, first_frame_id: undefined }), { ...segment, index });
+    update(index, { frame_done: true, still_prompt: job.result?.prompts?.still });
+  }
+  if (p.cinema.frames_only) { patch(job, { stage: "Opening frames ready" }); return; }
+  for (let index = 0; index < shots.length; index++) {
+    const segment = job.result.long_scene.segments[index];
+    if (segment.done) continue;
+    await checkCancellation(job);
+    begin(`video:${index}`);
+    patch(job, { stage: `Video for shot ${index + 1} of ${shots.length}` });
+    const rendered = await renderH3(job, dir, shotPayload(index, { still_only: false, first_frame_id: segment.opening_frame_id, shot_frame_id: undefined }), { ...segment, index });
+    update(index, { done: true, video_prompt: rendered.prompts.video });
+  }
+  await checkCancellation(job);
+  patch(job, { stage: "Joining the shots" });
+  const segments = job.result.long_scene.segments;
+  const sources = segments.map((segment) => mediaPath(owned("assets", segment.asset_id, job.user_id).path));
+  const joined = path.join(dir, "cinema.mp4");
+  await joinH3Segments(sources, joined);
+  await checkCancellation(job);
+  let final = joined;
+  if (p.auto_caption) {
+    patch(job, { stage: "Adding an AI caption" });
+    try {
+      const image = await videoCaptionSample(joined, path.join(dir, "caption-sample.jpg"));
+      const { caption, provider } = await writeCaption({ provider: p.caption_provider || "auto", userId: job.user_id, jobId: job.id, description: p.brief, image });
+      final = path.join(dir, "cinema-captioned.mp4");
+      await encodeH3Video(joined, final, shots.reduce((total, shot) => total + shot.seconds, 0), caption);
+      patch(job, { result: { ...job.result, caption_notice: `Caption added by ${provider}.` } });
+    } catch (error) {
+      final = joined;
+      patch(job, { result: { ...job.result, caption_notice: `The video was saved without a caption: ${String(error.message).slice(0, 180)}` } });
+    }
+  }
+  const asset = await storeAsset(job, final, "video", `${character.name} cinema.mp4`);
+  insert("generations", { id: job.id, user_id: job.user_id, character_id: character.id, job_id: job.id, asset_id: asset.id, caption: (p.brief || shots.map((shot) => shot.direction || shot.location).filter(Boolean).join(" · ")).slice(0, 120) || "Cinema", prompt: segments.map((item) => item.video_prompt).join("\n\n"), settings: { ...p, mode: "h3" }, workflow_version: "your-imagination-140376a" }, true);
+}
+
 async function renderLongScene(job, dir) {
   const p = job.payload;
   const cinema = Boolean(p.cinema);
@@ -870,7 +940,8 @@ async function run(job) {
         dir,
       );
     else if (job.kind === "h3") {
-      if (job.payload.long_scene || job.payload.cinema) await renderLongScene(job, dir);
+      if (job.payload.cinema) await renderCinema(job, dir);
+      else if (job.payload.long_scene) await renderLongScene(job, dir);
       else await renderH3(job, dir);
     }
     else if (job.kind === "enhance") await enhanceImage(job, dir);
@@ -936,7 +1007,7 @@ async function advertise() {
         if (!info.MiniMaxH3ReferenceToVideo || !info.MiniMaxH3ImageToVideo)
           throw Error("Use the published H3 pod image.");
         resolveH3Models(info);
-        engines = ["h3", "h3-cancellation-v1", "openai-captions-v1", "h3-long-scene-v1", "h3-cinema-v1"];
+        engines = ["h3", "h3-cancellation-v1", "openai-captions-v1", "h3-long-scene-v1", "h3-cinema-v1", "h3-cinema-v2"];
         ready = true;
       }
     } catch (error) {
@@ -948,6 +1019,7 @@ async function advertise() {
   // Advertise coordinator capability even while the pod is offline, so queued
   // cinema jobs cannot be consumed by an older single-shot coordinator.
   if (config.kinds.includes("h3") && !engines.includes("h3-cinema-v1")) engines.push("h3-cinema-v1");
+  if (config.kinds.includes("h3") && !engines.includes("h3-cinema-v2")) engines.push("h3-cinema-v2");
   if (config.kinds.includes("h3")) engines.push("h3-lora-triggers-v1");
   if (config.kinds.includes("h3")) engines.push("h3-cinema-resolver-v1");
   if (config.kinds.includes("h3")) engines.push("h3-quality-stills-v1", "h3-image-swap-v1");

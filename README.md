@@ -32,6 +32,17 @@ LoRAs are one panel per stage (Opening frame, Video). Each LoRA is a card with a
 
 Other changes: the **Library** tab lists every finished video and first frame, filterable by character, with a Post button that adds an item to the character's Instagram-style grid on the Characters tab. The Images tab is now **Captions**, with the caption-band editor first. DeepSeek prompts are tuned for the API (temperature 1.0 for extraction, 1.3 for creative writing, one retry on blank JSON); Qwen controls are gone from the prompts page and the caption editors.
 
+## Cinema storyboard
+
+The Cinema tab is a storyboard. Each shot has a scene (a saved scene, or a custom one you describe), an outfit, what happens, a length (2 to 15 seconds, 10 by default) and optional sound. Shots can be reordered, and up to 12 make a film. Every opening frame is made with the H3 Image swap (no scene image: a new photo from your location text), with phone finish on.
+
+1. **Make opening frames** renders one frame per shot. Review them on the storyboard, press ↻ to remake one, and ✓ to mark it approved. Editing a shot's scene, location or outfit marks its frame "Outdated".
+2. **Render film** renders the videos from the frames shown (making any missing or outdated frame first) and joins them with hard cuts. **Make frames and render film** does both in one click. The film is saved to the Library.
+
+All frames are rendered before any video, so each model loads once. Shots longer than 10 seconds have not been tested on the pod yet.
+
+**Studio LoRAs** (LoRA library tab) are defaults applied to every opening frame and video, such as a realism LoRA. A LoRA saved on a scene, or chosen for a shot, overrides the default weight for the same file and stage. Each job allows eight LoRAs in total. Opening-frame LoRAs only reach the swap when their name starts with [H3 Image].
+
 ## Cinema and reference enhancement
 
 Use **Characters** to label reference images as front, back, portrait, side or three-quarter, and mark a preferred image for each view. Generation and Cinema offer front/back, four-view and all-reference presets; you can also select individual images. When a view is missing, the studio falls back to the original character image and shows a warning. H3's reference limit still applies.

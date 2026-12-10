@@ -7,6 +7,7 @@ import { characterReferenceIds, selectSceneImage, limitCharacterReferences } fro
 import { chooseReferenceViews } from "@/lib/reference-views.mjs";
 import { requestJobCancellation } from "@/lib/local-db.mjs";
 import { prepareCinemaShots } from "@/lib/cinema.mjs";
+import { mergeStudioLoras } from "@/lib/studio-loras.mjs";
 const schema = z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("image_edit"), payload: z.object({ asset_id: z.uuid(), prompt: z.string().trim().min(1).max(2000) }) }),
   z.object({
@@ -42,7 +43,17 @@ const schema = z.discriminatedUnion("kind", [
       caption_provider: z.enum(["auto", "openai"]).default("auto"),
       audio_direction: z.string().trim().max(800).default(""),
       long_scene: z.object({ segment_directions: z.array(z.string().trim().max(500)).min(2).max(6) }).optional(),
-      cinema: z.object({ shots: z.array(z.object({ scene_id: z.uuid(), direction: z.string().trim().max(800), seconds: z.number().int().min(2).max(10), clothing: z.string().trim().max(500).default("") })).min(2).max(6) }).optional(),
+      studio_loras: z.boolean().default(true),
+      cinema: z.object({
+        shots: z.array(z.object({
+          scene_id: z.union([z.uuid(), z.literal("")]).default(""), location: z.string().trim().max(500).default(""),
+          direction: z.string().trim().max(800).default(""), sound: z.string().trim().max(400).default(""),
+          seconds: z.number().int().min(2).max(15), clothing: z.string().trim().max(500).default(""),
+          first_frame_id: z.uuid().optional(),
+        })).min(1).max(12),
+        frames_only: z.boolean().default(false),
+        indices: z.array(z.number().int().min(0).max(11)).max(12).optional(),
+      }).optional(),
       loras: z.array(z.object({ asset_id: z.uuid(), stage: z.enum(["still", "video"]), weight: z.number().min(-2).max(2) })).max(8).default([]),
     }),
   }),
@@ -171,12 +182,14 @@ export async function POST(request: Request) {
       if (p.long_scene && p.still_only) throw Error("Long scenes must be queued as videos.");
       if (p.cinema && (p.still_only || p.long_scene || p.preview_job_id || p.first_frame_id)) throw Error("Cinema must be queued as a new video with its own shots.");
       if (p.cinema) {
-        const supported = db.query("worker_status", {}, { order: "last_seen DESC" }).some((w) => Date.now() - Date.parse(w.last_seen) < 90000 && w.engines?.includes("h3-cinema-v1"));
-        if (!supported) throw Error("Start or restart the coordinator after its current job to enable cinema mode.");
-        if (p.cinema.shots.some((shot) => shot.direction || shot.clothing)) {
-          const canResolve = db.query("worker_status", {}, { order: "last_seen DESC" }).some((w) => Date.now() - Date.parse(w.last_seen) < 90000 && w.engines?.includes("h3-cinema-resolver-v1"));
-          if (!canResolve) throw Error("Restart the coordinator after its current job to apply cinema shot instructions.");
-        }
+        const supported = db.query("worker_status", {}, { order: "last_seen DESC" }).some((w) => Date.now() - Date.parse(w.last_seen) < 90000 && w.engines?.includes("h3-cinema-v2"));
+        if (!supported) throw Error("Start or restart the coordinator after its current job to enable the new cinema mode.");
+        if (!p.cinema.frames_only && p.cinema.shots.length < 2) throw Error("A film needs at least two shots.");
+        if (p.still_method !== "swap") throw Error("Cinema uses the H3 Image swap for its opening frames.");
+        p.cinema.shots.forEach((shot, index) => {
+          if (!shot.scene_id && !shot.location && !shot.direction) throw Error(`Shot ${index + 1} needs a scene, a location or a direction.`);
+          if (shot.first_frame_id && !db.get("assets", { id: shot.first_frame_id, user_id: user.id, kind: "image" })) throw Error(`The approved frame for shot ${index + 1} is unavailable.`);
+        });
       }
       if (p.long_scene) {
         const oldWorker = db.query("worker_status", {}, { order: "last_seen DESC" }).some((w) => Date.now() - Date.parse(w.last_seen) < 90000 && w.engines?.includes("h3") && !w.engines?.includes("h3-long-scene-v1"));
@@ -187,6 +200,10 @@ export async function POST(request: Request) {
           Date.now() - Date.parse(w.last_seen) < 90000 && w.engines?.includes("openai-captions-v1"));
         if (!supported) throw Error("Restart the coordinator after the current render finishes to enable OpenAI captions on generated videos.");
       }
+      // Studio LoRAs (such as realism) are defaults for every frame and video unless switched off.
+      const studio = p.studio_loras ? db.get("studio_loras", { id: user.id })?.settings ?? null : null;
+      p.loras = mergeStudioLoras(studio, p.loras, (id: string) => Boolean(db.get("assets", { id, user_id: user.id, kind: "lora" })));
+      if (p.loras.length > 8) throw Error("Too many LoRAs: studio defaults and your selections together are limited to eight.");
       const selected = new Set<string>();
       for (const lora of p.loras) {
         const key = lora.stage + ":" + lora.asset_id;
@@ -210,9 +227,9 @@ export async function POST(request: Request) {
       const jobSeed = p.seed ?? Math.floor(Math.random() * 2147483647);
       const identityDetails = p.use_identity_details ? String(db.get("characters", { id: p.character_id, user_id: user.id })?.preserve_details || "").trim().slice(0, 500) : "";
       if (p.cinema) {
-        const shots = prepareCinemaShots(db, user.id, p.cinema.shots, references, p.reference_limit ?? 9, loras, jobSeed).map((shot: { loras: typeof p.loras }) => ({ ...shot, loras: withTriggers(shot.loras) }));
+        const shots = prepareCinemaShots(db, user.id, p.cinema.shots, references, p.reference_limit ?? 9, loras, jobSeed, studio).map((shot: { loras: typeof p.loras }) => ({ ...shot, loras: withTriggers(shot.loras) }));
         checkTriggers(shots.flatMap((shot: { loras: ReturnType<typeof withTriggers> }) => shot.loras));
-        return Response.json(db.enqueue(user.id, "h3", { ...p, loras, identity_details: identityDetails, reference_views: referenceViews, reference_missing: choice.missing, cinema: { shots }, references: limitCharacterReferences(references, undefined, p.reference_limit ?? 9), seed: jobSeed }, randomUUID()));
+        return Response.json(db.enqueue(user.id, "h3", { ...p, loras, identity_details: identityDetails, reference_views: referenceViews, reference_missing: choice.missing, cinema: { ...p.cinema, shots }, references: limitCharacterReferences(references, undefined, p.reference_limit ?? 9), seed: jobSeed }, randomUUID()));
       }
       checkTriggers(loras);
       const category = p.category_id && db.get("scene_categories", { id: p.category_id, user_id: user.id });

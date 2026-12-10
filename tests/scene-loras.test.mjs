@@ -56,3 +56,24 @@ test("only [H3 Image] LoRAs count for the swap, never the swap adapter itself", 
   assert.equal(isH3ImageLora("[H3 Image] Character swap"), false);
   assert.equal(isH3ImageLora("Some Ref2VA LoRA"), false);
 });
+
+import { mergeStudioLoras, activeStudioLoras } from "../lib/studio-loras.mjs";
+
+test("studio LoRAs are defaults that scene and shot LoRAs override", () => {
+  const studio = { loras: [{ asset_id: "R", stage: "video", weight: 0.6, bypassed: false }, { asset_id: "L1", stage: "video", weight: 0.3, bypassed: false }, { asset_id: "O", stage: "still", weight: 1, bypassed: true }], still_bypassed: false, video_bypassed: false };
+  const merged = mergeStudioLoras(studio, [{ asset_id: "L1", stage: "video", weight: 0.9 }]);
+  assert.deepEqual(merged, [{ asset_id: "R", stage: "video", weight: 0.6 }, { asset_id: "L1", stage: "video", weight: 0.9 }]);
+  assert.deepEqual(activeStudioLoras({ ...studio, video_bypassed: true }), []);
+  assert.deepEqual(mergeStudioLoras(null, [{ asset_id: "X", stage: "still", weight: 1 }]), [{ asset_id: "X", stage: "still", weight: 1 }]);
+  assert.deepEqual(mergeStudioLoras(studio, [], (id) => id !== "R").map((l) => l.asset_id), ["L1"]);
+});
+
+test("cinema shots get studio LoRAs on top of their scene and custom shots too", () => {
+  const studio = { loras: [{ asset_id: "L1", stage: "video", weight: 0.4, bypassed: false }], still_bypassed: false, video_bypassed: false };
+  const db = world(null);
+  const custom = prepareCinemaShots(db, owner, [{ scene_id: "", location: "street", direction: "", seconds: 5, clothing: "" }], ["ref"], 2, [], 1, studio)[0];
+  assert.deepEqual(custom.loras, [{ asset_id: "L1", stage: "video", weight: 0.4 }]);
+  assert.equal(custom.scene_id, "");
+  const scene = prepareCinemaShots(db, owner, shot, ["ref"], 2, [], 1, studio)[0];
+  assert.deepEqual(scene.loras, [{ asset_id: "L1", stage: "video", weight: 0.4 }]);
+});
