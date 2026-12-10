@@ -6,7 +6,7 @@ research/
 *.tsbuildinfo
 .studio-worker/
 *.log
-data/
+/data/
 .openai/
 *.sqlite
 *.sqlite3
