@@ -34,7 +34,7 @@ Other changes: the **Library** tab lists every finished video and first frame, f
 
 ## Cinema storyboard
 
-The Cinema tab is a storyboard. Each shot has a scene (a saved scene, or a custom one you describe), an outfit, what happens, a length (2 to 15 seconds, 10 by default) and optional sound. Shots can be reordered, and up to 12 make a film. Every opening frame is made with the H3 Image swap (no scene image: a new photo from your location text), with phone finish on.
+The Cinema tab is a storyboard timeline: each shot is a block whose width is its length, showing the scene image (or the generated opening frame once it exists). Drag a block to reorder, drag its right edge to resize it (2 to 15 seconds, or use the arrow keys on the edge), and use the buttons on a block to approve or remake its frame, duplicate or remove it. Zoom changes the timeline scale. The panel under the timeline edits the selected shot. Each shot has a scene (a saved scene, or a custom one you describe), an outfit, what happens, a length (2 to 15 seconds, 10 by default) and optional sound. Shots can be reordered, and up to 12 make a film. Every opening frame is made with the H3 Image swap (no scene image: a new photo from your location text), with phone finish on.
 
 1. **Make opening frames** renders one frame per shot. Review them on the storyboard, press ↻ to remake one, and ✓ to mark it approved. Editing a shot's scene, location or outfit marks its frame "Outdated".
 2. **Render film** renders the videos from the frames shown (making any missing or outdated frame first) and joins them with hard cuts. **Make frames and render film** does both in one click. The film is saved to the Library.

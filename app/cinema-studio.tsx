@@ -47,6 +47,12 @@ export default function CinemaStudio({ userId, characters, initialCharacterId }:
   const [shotNote, setShotNote] = useState("");
   const [planning, setPlanning] = useState("");
   const asked = useRef(new Set<string>());
+  const [scale, setScale] = useState(24);
+  const [sceneImages, setSceneImages] = useState<Record<string, string>>({});
+  const [drag, setDrag] = useState<{ key: string; dx: number; target: number; from: number } | null>(null);
+  const blockRefs = useRef(new Map<string, HTMLDivElement>());
+  const dragRef = useRef<{ key: string; startX: number; moved: boolean; from: number; target: number } | null>(null);
+  const resizeRef = useRef<{ key: string; startX: number; start: number } | null>(null);
 
   useEffect(() => {
     try {
@@ -72,7 +78,12 @@ export default function CinemaStudio({ userId, characters, initialCharacterId }:
     try { localStorage.setItem(draftKey, JSON.stringify({ characterId, shots, quality, pending, applied: applied.slice(-40), studioLoras, idea, target, title, synopsis } satisfies Draft)); } catch { /* storage may be full */ }
   }, [loaded, draftKey, characterId, shots, quality, pending, applied, studioLoras, idea, target, title, synopsis]);
 
-  useEffect(() => { void request("/api/scene-library").then((data) => setScenes(data.categories)).catch((e) => setError(e.message)); }, []);
+  useEffect(() => { void request("/api/scene-library").then((data) => {
+    setScenes(data.categories);
+    const first: Record<string, string> = {};
+    for (const image of (data.images || []) as { category_id: string; asset_id: string; trashed?: boolean }[]) if (!image.trashed && !first[image.category_id]) first[image.category_id] = image.asset_id;
+    setSceneImages(first);
+  }).catch((e) => setError(e.message)); }, []);
   useEffect(() => {
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
@@ -99,7 +110,7 @@ export default function CinemaStudio({ userId, characters, initialCharacterId }:
   }, [jobs, pending, applied]);
 
   const filmJob = jobs.find((job) => !job.payload.cinema?.frames_only && job.status === "complete");
-  const wanted = useMemo(() => [...shots.map((shot) => shot.frameId), filmJob?.id].filter((id): id is string => Boolean(id)), [shots, filmJob?.id]);
+  const wanted = useMemo(() => [...shots.map((shot) => shot.frameId), ...shots.map((shot) => shot.sceneId ? sceneImages[shot.sceneId] : undefined), filmJob?.id].filter((id): id is string => Boolean(id)), [shots, sceneImages, filmJob?.id]);
   useEffect(() => {
     const missing = wanted.filter((id) => !urls[id] && !asked.current.has(id));
     if (!missing.length) return;
@@ -123,6 +134,63 @@ export default function CinemaStudio({ userId, characters, initialCharacterId }:
     setShots((items) => { const next = [...items]; [next[index], next[target]] = [next[target], next[index]]; return next; });
     setSelected(target);
   }
+  const blockWidth = (seconds: number) => Math.max(76, seconds * scale);
+  const previewUrl = selectedShot ? urls[selectedShot.frameId || ""] || urls[(selectedShot.sceneId && sceneImages[selectedShot.sceneId]) || ""] || "" : "";
+  function duplicate(index: number) {
+    setShots((items) => { const copy = newShot({ ...items[index], frameId: undefined, stale: false, approved: false, reason: undefined }); return [...items.slice(0, index + 1), copy, ...items.slice(index + 1)]; });
+    setSelected(index + 1);
+  }
+  function remove(index: number) {
+    setShots((items) => items.filter((_, i) => i !== index));
+    setSelected(Math.max(0, index - (index >= shots.length - 1 ? 1 : 0)));
+  }
+  // Pointer-based drag: a block follows the pointer, and drops where its centre lands among the others.
+  function blockDown(event: React.PointerEvent<HTMLDivElement>, shot: Shot, index: number) {
+    if ((event.target as HTMLElement).closest("[data-nodrag]")) return;
+    setSelected(index);
+    if (disabled) return;
+    dragRef.current = { key: shot.key, startX: event.clientX, moved: false, from: index, target: index };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+  function blockMove(event: React.PointerEvent<HTMLDivElement>) {
+    const state = dragRef.current;
+    if (!state) return;
+    const dx = event.clientX - state.startX;
+    if (!state.moved && Math.abs(dx) < 6) return;
+    state.moved = true;
+    const mine = blockRefs.current.get(state.key)?.getBoundingClientRect();
+    if (!mine) return;
+    const center = mine.left + mine.width / 2;
+    let target = 0;
+    for (const other of shots) {
+      if (other.key === state.key) continue;
+      const rect = blockRefs.current.get(other.key)?.getBoundingClientRect();
+      if (rect && rect.left + rect.width / 2 < center) target++;
+    }
+    state.target = target;
+    setDrag({ key: state.key, dx, target, from: state.from });
+  }
+  function blockUp() {
+    const state = dragRef.current;
+    dragRef.current = null;
+    setDrag(null);
+    if (!state?.moved || state.target === state.from) return;
+    setShots((items) => { const next = [...items]; const [moved] = next.splice(state.from, 1); next.splice(state.target, 0, moved); return next; });
+    setSelected(state.target);
+  }
+  // Dragging a block's right edge changes its length, one second per step.
+  function resizeDown(event: React.PointerEvent<HTMLSpanElement>, shot: Shot) {
+    if (disabled) return;
+    event.stopPropagation(); event.preventDefault();
+    resizeRef.current = { key: shot.key, startX: event.clientX, start: shot.seconds };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+  function resizeMove(event: React.PointerEvent<HTMLSpanElement>) {
+    const state = resizeRef.current;
+    if (!state) return;
+    edit(state.key, { seconds: Math.min(15, Math.max(2, Math.round(state.start + (event.clientX - state.startX) / scale))) });
+  }
+  const resizeUp = () => { resizeRef.current = null; };
   const wire = (shot: Shot, withFrame: boolean) => ({
     scene_id: shot.sceneId, location: shot.location, clothing: shot.clothing, direction: shot.direction, sound: shot.sound, seconds: shot.seconds,
     ...(withFrame && shot.frameId && !shot.stale ? { first_frame_id: shot.frameId } : {}),
@@ -193,26 +261,56 @@ export default function CinemaStudio({ userId, characters, initialCharacterId }:
       <p className={styles.note}>The director only suggests. Nothing renders until you press a render button below, and every field can be edited.</p>
     </section>
 
-    <div className={styles.storyboard} role="list" aria-label="Storyboard">
-      {shots.map((shot, index) => <div role="listitem" key={shot.key} className={styles.frame} data-selected={index === selected} data-state={shot.frameId ? (shot.stale ? "stale" : shot.approved ? "approved" : "ready") : "empty"}>
-        <button type="button" className={styles.thumb} onClick={() => setSelected(index)} aria-label={`Shot ${index + 1}`} aria-pressed={index === selected}>
-          {shot.frameId && urls[shot.frameId] ? <img src={urls[shot.frameId]} alt={`Opening frame for shot ${index + 1}`} /> : <span>{index + 1}</span>}
-          <em>{shot.seconds}s</em>
-          {shot.frameId && <i>{shot.stale ? "Outdated" : shot.approved ? "✓ Approved" : "Review"}</i>}
-        </button>
-        <small>{shot.sceneId ? scenes.find((s) => s.id === shot.sceneId)?.name || "Scene" : shot.location || "Custom scene"}</small>
-        <div className={styles.frameActions}>
-          <button type="button" className="secondary" aria-label="Move earlier" disabled={disabled || index === 0} onClick={() => move(index, -1)}>◂</button>
-          <button type="button" className="secondary" aria-label="Move later" disabled={disabled || index === shots.length - 1} onClick={() => move(index, 1)}>▸</button>
-          {shot.frameId && <button type="button" className="secondary" disabled={disabled} title="Make a new opening frame for this shot" onClick={() => void queue([shot])}>↻</button>}
-          {shot.frameId && !shot.stale && <button type="button" className={shot.approved ? "" : "secondary"} aria-pressed={shot.approved} title="Mark this frame as approved" onClick={() => edit(shot.key, { approved: !shot.approved })}>✓</button>}
+    <section className={styles.timelineCard} aria-label="Storyboard">
+      <div className={styles.toolbar}>
+        <div><strong>Storyboard</strong><span> · {shots.length} shots · {Math.floor(total / 60)}:{String(total % 60).padStart(2, "0")} · {ready} of {shots.length} frames ready</span></div>
+        <div className={styles.toolbarRight}>
+          <label className={styles.zoom}>Zoom<input type="range" min={12} max={48} step={2} value={scale} onChange={(event) => setScale(Number(event.target.value))} /></label>
+          <button type="button" className="secondary" disabled={disabled || incomplete >= 0 || !needFrames.length} onClick={() => void queue(needFrames)}>{needFrames.length === shots.length ? "Make frames" : `Make ${needFrames.length} ${needFrames.length === 1 ? "frame" : "frames"}`}</button>
+          <button type="button" disabled={disabled || incomplete >= 0 || shots.length < 2} onClick={() => void queue(null)}>{ready === shots.length ? "Render film" : "Make frames and render"}</button>
         </div>
-      </div>)}
-      {shots.length < maxShots && <button type="button" className={styles.addShot} disabled={disabled} onClick={() => { setShots((items) => [...items, newShot()]); setSelected(shots.length); }}>+ Add shot</button>}
-    </div>
-    <p className={styles.summary}>{shots.length} shots · about {total} seconds · {ready} of {shots.length} opening frames ready</p>
+      </div>
+      <div className={styles.track} role="list" aria-label="Shots in order">
+        {shots.map((shot, index) => {
+          const time = shots.slice(0, index).reduce((sum, item) => sum + item.seconds, 0);
+          const sceneThumb = shot.sceneId ? urls[sceneImages[shot.sceneId] || ""] : "";
+          const frame = shot.frameId ? urls[shot.frameId] : "";
+          const picture = frame || sceneThumb;
+          const state = shot.frameId ? (shot.stale ? "stale" : shot.approved ? "approved" : "ready") : "empty";
+          const dragging = drag?.key === shot.key;
+          return <div role="listitem" key={shot.key} ref={(element) => { if (element) blockRefs.current.set(shot.key, element); else blockRefs.current.delete(shot.key); }}
+            className={styles.block} data-selected={index === selected} data-state={state} data-dragging={dragging} data-drop={drag && !dragging && drag.target === index - (drag.from < index ? 1 : 0) ? "here" : undefined}
+            style={{ width: blockWidth(shot.seconds), transform: dragging ? `translateX(${drag.dx}px)` : undefined }}
+            onPointerDown={(event) => blockDown(event, shot, index)} onPointerMove={blockMove} onPointerUp={blockUp} onPointerCancel={blockUp}>
+            {picture ? <img src={picture} alt="" draggable={false} /> : <span className={styles.placeholder}>{shot.location || shot.direction || "Describe this shot"}</span>}
+            <span className={styles.shade} />
+            <span className={styles.badge}>{index + 1} · {Math.floor(time / 60)}:{String(time % 60).padStart(2, "0")}</span>
+            <span className={styles.length}>{shot.seconds}s</span>
+            <span className={styles.label}>{shot.sceneId ? scenes.find((s) => s.id === shot.sceneId)?.name || "Scene" : shot.location ? shot.location.split(".")[0] : "Custom scene"}</span>
+            {shot.frameId ? <span className={styles.chip} data-state={state}>{shot.stale ? "Outdated" : shot.approved ? "✓ Approved" : frame ? "Frame" : ""}</span> : null}
+            <span className={styles.tools} data-nodrag>
+              {shot.frameId && !shot.stale && <button type="button" title={shot.approved ? "Remove approval" : "Approve this frame"} aria-label="Approve frame" aria-pressed={shot.approved} disabled={disabled} onClick={() => edit(shot.key, { approved: !shot.approved })}>✓</button>}
+              {shot.frameId && <button type="button" title="Make a new opening frame" aria-label="Remake frame" disabled={disabled} onClick={() => void queue([shot])}>↻</button>}
+              <button type="button" title="Duplicate shot" aria-label="Duplicate shot" disabled={disabled || shots.length >= maxShots} onClick={() => duplicate(index)}>⧉</button>
+              <button type="button" title="Remove shot" aria-label="Remove shot" disabled={disabled || shots.length <= 1} onClick={() => remove(index)}>✕</button>
+            </span>
+            <span className={styles.handle} data-nodrag role="separator" aria-orientation="vertical" aria-label={`Resize shot ${index + 1}, ${shot.seconds} seconds`} tabIndex={0}
+              onPointerDown={(event) => resizeDown(event, shot)} onPointerMove={resizeMove} onPointerUp={resizeUp} onPointerCancel={resizeUp}
+              onKeyDown={(event) => { if (event.key === "ArrowRight") edit(shot.key, { seconds: Math.min(15, shot.seconds + 1) }); if (event.key === "ArrowLeft") edit(shot.key, { seconds: Math.max(2, shot.seconds - 1) }); }} />
+          </div>;
+        })}
+        {shots.length < maxShots && <button type="button" className={styles.addShot} disabled={disabled} onClick={() => { setShots((items) => [...items, newShot()]); setSelected(shots.length); }}><span>+</span>Add shot</button>}
+      </div>
+      <p className={styles.hint}>Drag a shot to reorder. Drag its right edge to set the length (2 to 15 seconds). Frames are made first, so review them here before the video renders. Render film uses every frame shown and makes any that are missing or outdated.</p>
+    </section>
 
     {selectedShot && <section className={styles.editor} aria-label={`Shot ${selected + 1}`}>
+      <aside className={styles.preview}>
+        {previewUrl ? <img src={previewUrl} alt={`Preview for shot ${selected + 1}`} /> : <span>No picture yet. Pick a scene or make the opening frame.</span>}
+        <small>{selectedShot.frameId && !selectedShot.stale ? "Opening frame" : selectedShot.sceneId ? "Scene image (the frame will be made from this)" : "Custom scene"}</small>
+        <div className={styles.moveRow}><button type="button" className="secondary" disabled={disabled || selected === 0} onClick={() => move(selected, -1)}>◂ Earlier</button><button type="button" className="secondary" disabled={disabled || selected === shots.length - 1} onClick={() => move(selected, 1)}>Later ▸</button></div>
+      </aside>
+      <div className={styles.fields}>
       <h2>Shot {selected + 1}</h2>
       {selectedShot.reason && <p className={styles.note}>Why this shot: {selectedShot.reason}</p>}
       <div className={styles.grid}>
@@ -235,6 +333,7 @@ export default function CinemaStudio({ userId, characters, initialCharacterId }:
         <label className={styles.check}><input type="checkbox" checked={studioLoras} disabled={disabled} onChange={(event) => setStudioLoras(event.target.checked)} /> Apply studio LoRAs (such as realism) to every frame and video</label>
         <button type="button" className="secondary" disabled={shots.length <= 1 || disabled} onClick={() => { setShots((items) => items.filter((shot) => shot.key !== selectedShot.key)); setSelected(Math.max(0, selected - 1)); }}>Remove this shot</button>
       </details>
+      </div>
     </section>}
 
     {error && <p className={styles.problem} role="alert">{error}</p>}
@@ -242,12 +341,6 @@ export default function CinemaStudio({ userId, characters, initialCharacterId }:
     {active && <div className={styles.status} role="status"><strong>{step}</strong> · {active.stage || "Starting"}{active.cancel_requested ? " · stopping" : ""}<button type="button" className="secondary" onClick={() => void cancel()}>Cancel</button>
       {active.result?.swap_notice && <small>{active.result.swap_notice}</small>}</div>}
     {!active && jobs[0]?.status === "failed" && <p className={styles.problem} role="alert">The last render failed: {jobs[0].error || "unknown error"}</p>}
-
-    <div className={styles.actions}>
-      <button type="button" className="secondary" disabled={disabled || incomplete >= 0 || !needFrames.length} onClick={() => void queue(needFrames)}>{needFrames.length === shots.length ? "Make opening frames" : `Make ${needFrames.length} missing ${needFrames.length === 1 ? "frame" : "frames"}`}</button>
-      <button type="button" disabled={disabled || incomplete >= 0 || shots.length < 2} onClick={() => void queue(null)}>{ready === shots.length ? "Render film" : "Make frames and render film"}</button>
-    </div>
-    <p className={styles.note}>Frames are made first, so you can review them above before the video renders. Render film uses every frame shown, and makes any that are missing or outdated.</p>
 
     {filmJob && urls[filmJob.id] && <section className={styles.result}><h2>Your film</h2><video src={urls[filmJob.id]} controls playsInline /><p>Saved to the Library, where you can post it to the character’s grid.</p></section>}
   </section>;
