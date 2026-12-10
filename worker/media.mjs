@@ -413,3 +413,11 @@ export async function joinParts(list, output) {
     output,
   ]);
 }
+
+// Centre-crops an image to the given aspect ratio at full resolution. The H3 video stage
+// centre-crops a first frame to 9:16, so the swap works on exactly the part the video keeps.
+export async function cropToAspect(source, destination, widthRatio, heightRatio) {
+  await validateReferenceImage(source);
+  await exec("ffmpeg", ["-y", "-v", "error", "-protocol_whitelist", "file,pipe", "-i", source, "-frames:v", "1",
+    "-vf", `crop=w='min(iw,ih*${widthRatio}/${heightRatio})':h='min(ih,iw*${heightRatio}/${widthRatio})'`, destination], { timeout: 60000 });
+}

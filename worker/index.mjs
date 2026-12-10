@@ -35,6 +35,7 @@ import {
   videoCaptionSample,
   lastFrame,
   joinH3Segments,
+  cropToAspect,
 } from "./media.mjs";
 import { resolveH3Models } from "./h3-models.mjs";
 import { resolveH3ImageModels, swapPrompt, swapMegapixels, buildH3ImageSwapWorkflow, isH3ImageLora } from "./h3-image-swap.mjs";
@@ -647,7 +648,11 @@ async function renderH3(job, dir, override, segment) {
         const identity = p.references.find((id) => id !== p.scene_asset_id && id !== p.continuity_asset_id);
         if (!p.scene_asset_id || !identity) throw Error("H3 Image swap needs a scene image and a character reference.");
         const imageModels = job.result?.image_models || resolveH3ImageModels(await nodeSchemas(["UNETLoader", "CLIPLoader", "VAELoader", "LoraLoaderModelOnly"]));
-        const scene = await stage(p.scene_asset_id, "scene", true);
+        // Video is always 9:16 and centre-crops its first frame, so swap only the part that survives.
+        const sceneAsset = owned("assets", p.scene_asset_id, job.user_id);
+        const cropped = path.join(dir, "scene-9x16.png");
+        await cropToAspect(mediaPath(sceneAsset.path), cropped, 9, 16);
+        const scene = await pushToPod(comfy, cropped, "image");
         const reference = await stage(identity, 0, true);
         // Only library LoRAs named "[H3 Image] ..." are made for this model; Ref2VA adapters would corrupt it.
         const stillLoras = (p.loras || []).filter((lora) => lora.stage === "still" && lora.weight !== 0);
