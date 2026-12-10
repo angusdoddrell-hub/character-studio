@@ -49,10 +49,8 @@ export function swapPrompt({ direction = "", scene = "" } = {}) {
   ].filter(Boolean).join(" ");
 }
 
-// Library LoRAs made for H3 Image are named "[H3 Image] ...". The swap adapter itself is always applied automatically.
-export function isH3ImageLora(name = "") {
-  return /^\[H3 Image\]/i.test(name) && !/character swap/i.test(name);
-}
+import { isH3ImageLora } from "../lib/h3-image-lora.mjs";
+export { isH3ImageLora };
 
 export function swapMegapixels(shot) {
   return (shot.still_resolution ?? shot.quality) === "standard" ? 1 : 2;

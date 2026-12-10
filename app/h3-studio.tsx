@@ -6,6 +6,7 @@ import PodResources from "./pod-resources";
 import VideoCaptionEditor from "./video-caption-editor";
 import MediaPicker from "./media-picker";
 import { h3Resolutions } from "@/lib/h3-resolution.mjs";
+import { isH3ImageLora } from "@/lib/h3-image-lora.mjs";
 import { activeLoras } from "@/lib/h3-loras.mjs";
 import { chooseReferenceViews } from "@/lib/reference-views.mjs";
 import styles from "./h3-studio.module.css";
@@ -617,7 +618,7 @@ export default function H3Studio({ initialCharacterId, characters, loras, userId
                 <select aria-label={`${stage === "still" ? "Opening-frame" : "Video"} LoRA ${index + 1}`} required={!bypass[stage] && !row.bypassed} value={row.asset_id} disabled={disabled || bypass[stage] || row.bypassed} onChange={(event) => setLoraRows((rows) => rows.map((item) => item.id === row.id ? { ...item, asset_id: event.target.value, weight: String(loras.find((lora) => lora.id === event.target.value)?.default_weight ?? 0.8) } : item))}>
                   <option value="">Choose a LoRA</option>
                   {row.asset_id && !loras.some((item) => item.id === row.asset_id) && <option value={row.asset_id} disabled>LoRA no longer available — remove this row</option>}
-                  {loras.map((item) => <option key={item.id} value={item.id} disabled={loraRows.some((other) => other.id !== row.id && other.stage === stage && other.asset_id === item.id)}>{item.name}</option>)}
+                  {loras.map((item) => <option key={item.id} value={item.id} disabled={loraRows.some((other) => other.id !== row.id && other.stage === stage && other.asset_id === item.id)}>{item.name}{stage === "still" && stillMethod === "swap" && !isH3ImageLora(item.name) ? " · video only" : ""}</option>)}
                 </select>
                 <label className={styles.switch} title={row.bypassed ? "Enable LoRA" : "Bypass LoRA"}><input type="checkbox" role="switch" checked={!row.bypassed} disabled={disabled} aria-label={`Use ${stage === "still" ? "opening-frame" : "video"} LoRA ${index + 1}`} onChange={(event) => setLoraRows((rows) => rows.map((item) => item.id === row.id ? { ...item, bypassed: !event.target.checked } : item))} /></label>
                 <button type="button" className={styles.removeLora} aria-label={`Remove ${stage === "still" ? "opening-frame" : "video"} LoRA ${index + 1}`} title="Remove LoRA" disabled={disabled} onClick={() => setLoraRows((rows) => rows.filter((item) => item.id !== row.id))}>
