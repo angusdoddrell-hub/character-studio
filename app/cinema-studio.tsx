@@ -134,6 +134,19 @@ export default function CinemaStudio({ userId, characters, initialCharacterId }:
     setShots((items) => { const next = [...items]; [next[index], next[target]] = [next[target], next[index]]; return next; });
     setSelected(target);
   }
+  // A short place name for a block: the first phrase of the location, trimmed.
+  const place = (shot: Shot) => {
+    const text = (shot.location || shot.direction.replace(/^Camera:[^.]*\.\s*/, "")).split(/[,.;:]/)[0].trim();
+    return text.length > 34 ? text.slice(0, 32).trimEnd() + "…" : text;
+  };
+  // While a block is dragged, the blocks it passes slide out of its way.
+  const slide = (index: number) => {
+    if (!drag) return undefined;
+    const width = blockWidth(shots[drag.from]?.seconds || 10) + 6;
+    if (drag.from < drag.target && index > drag.from && index <= drag.target) return `translateX(${-width}px)`;
+    if (drag.from > drag.target && index >= drag.target && index < drag.from) return `translateX(${width}px)`;
+    return undefined;
+  };
   const blockWidth = (seconds: number) => Math.max(76, seconds * scale);
   const previewUrl = selectedShot ? urls[selectedShot.frameId || ""] || urls[(selectedShot.sceneId && sceneImages[selectedShot.sceneId]) || ""] || "" : "";
   function duplicate(index: number) {
@@ -279,14 +292,14 @@ export default function CinemaStudio({ userId, characters, initialCharacterId }:
           const state = shot.frameId ? (shot.stale ? "stale" : shot.approved ? "approved" : "ready") : "empty";
           const dragging = drag?.key === shot.key;
           return <div role="listitem" key={shot.key} ref={(element) => { if (element) blockRefs.current.set(shot.key, element); else blockRefs.current.delete(shot.key); }}
-            className={styles.block} data-selected={index === selected} data-state={state} data-dragging={dragging} data-drop={drag && !dragging && drag.target === index - (drag.from < index ? 1 : 0) ? "here" : undefined}
-            style={{ width: blockWidth(shot.seconds), transform: dragging ? `translateX(${drag.dx}px)` : undefined }}
+            className={styles.block} data-selected={index === selected} data-state={state} data-dragging={dragging}
+            style={{ width: blockWidth(shot.seconds), transform: dragging ? `translateX(${drag.dx}px)` : slide(index) }}
             onPointerDown={(event) => blockDown(event, shot, index)} onPointerMove={blockMove} onPointerUp={blockUp} onPointerCancel={blockUp}>
-            {picture ? <img src={picture} alt="" draggable={false} /> : <span className={styles.placeholder}>{shot.location || shot.direction || "Describe this shot"}</span>}
+            {picture ? <img src={picture} alt="" draggable={false} /> : <span className={styles.placeholder}>{place(shot) || "Describe this shot"}</span>}
             <span className={styles.shade} />
             <span className={styles.badge}>{index + 1} · {Math.floor(time / 60)}:{String(time % 60).padStart(2, "0")}</span>
             <span className={styles.length}>{shot.seconds}s</span>
-            <span className={styles.label}>{shot.sceneId ? scenes.find((s) => s.id === shot.sceneId)?.name || "Scene" : shot.location ? shot.location.split(".")[0] : "Custom scene"}</span>
+            <span className={styles.label}>{shot.sceneId ? scenes.find((s) => s.id === shot.sceneId)?.name || "Scene" : place(shot) || "Custom scene"}</span>
             {shot.frameId ? <span className={styles.chip} data-state={state}>{shot.stale ? "Outdated" : shot.approved ? "✓ Approved" : frame ? "Frame" : ""}</span> : null}
             <span className={styles.tools} data-nodrag>
               {shot.frameId && !shot.stale && <button type="button" title={shot.approved ? "Remove approval" : "Approve this frame"} aria-label="Approve frame" aria-pressed={shot.approved} disabled={disabled} onClick={() => edit(shot.key, { approved: !shot.approved })}>✓</button>}
