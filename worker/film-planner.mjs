@@ -13,7 +13,10 @@ async function ask(userId, input, single, problem) {
     "Style the footage like this:\n" + deepseekPromptText(userId, "film_style"),
     "Output json in exactly this shape (keys and value types): " + JSON.stringify(shape),
   ].join("\n\n");
-  const user = JSON.stringify(input) + (problem ? `\n\nYour previous answer was rejected: ${problem}. Reply again with corrected json.` : "");
+  const change = input.change_requested ? `
+
+CHANGE REQUEST (apply it visibly and completely; ${single ? `rewrite only shot ${input.rewrite_only_shot_number}, and if the request conflicts with its saved scene (a different place, time or weather), switch it to source custom with a fitting location` : "keep the parts it does not touch"}): ${input.change_requested}` : "";
+  const user = JSON.stringify(input) + change + (problem ? `\n\nYour previous answer was rejected: ${problem}. Reply again with corrected json.` : "");
   const response = await fetch("https://api.deepseek.com/chat/completions", {
     method: "POST",
     signal: AbortSignal.timeout(150000),
