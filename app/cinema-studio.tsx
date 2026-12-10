@@ -6,9 +6,10 @@ import styles from "./cinema-studio.module.css";
 
 type Character = { id: string; name: string; image?: string };
 type Scene = { id: string; name: string; prompt?: string };
-type Shot = { key: string; sceneId: string; location: string; clothing: string; direction: string; sound: string; seconds: number; frameId?: string; stale?: boolean; approved?: boolean };
+type Shot = { key: string; sceneId: string; location: string; clothing: string; direction: string; sound: string; seconds: number; frameId?: string; stale?: boolean; approved?: boolean; reason?: string };
 type Job = { id: string; status: string; stage?: string; error?: string | null; cancel_requested?: boolean; payload: { cinema?: { frames_only?: boolean; shots: unknown[] } }; result?: { long_scene?: { segments: { opening_frame_id: string; frame_done?: boolean; done?: boolean }[] }; swap_notice?: string } };
-type Draft = { characterId: string; shots: Shot[]; quality: keyof typeof h3Resolutions; pending: Record<string, string[]>; applied: string[]; studioLoras: boolean };
+type Draft = { characterId: string; shots: Shot[]; quality: keyof typeof h3Resolutions; pending: Record<string, string[]>; applied: string[]; studioLoras: boolean; idea: string; target: string; title: string; synopsis: string };
+type Planned = { sceneId: string; location: string; clothing: string; direction: string; sound: string; seconds: number; reason?: string };
 
 const maxShots = 12;
 const qualityNames: Record<string, string> = { standard: "Draft", low: "Low", medium: "Medium", good: "Good", high: "High", max: "Max" };
@@ -38,6 +39,13 @@ export default function CinemaStudio({ userId, characters, initialCharacterId }:
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [idea, setIdea] = useState("");
+  const [target, setTarget] = useState("");
+  const [title, setTitle] = useState("");
+  const [synopsis, setSynopsis] = useState("");
+  const [note, setNote] = useState("");
+  const [shotNote, setShotNote] = useState("");
+  const [planning, setPlanning] = useState("");
   const asked = useRef(new Set<string>());
 
   useEffect(() => {
@@ -50,6 +58,10 @@ export default function CinemaStudio({ userId, characters, initialCharacterId }:
         if (saved.pending) setPending(saved.pending);
         if (saved.applied) setApplied(saved.applied);
         if (typeof saved.studioLoras === "boolean") setStudioLoras(saved.studioLoras);
+        if (typeof saved.idea === "string") setIdea(saved.idea);
+        if (typeof saved.target === "string") setTarget(saved.target);
+        if (typeof saved.title === "string") setTitle(saved.title);
+        if (typeof saved.synopsis === "string") setSynopsis(saved.synopsis);
       }
     } catch { /* a fresh storyboard is fine */ }
     setLoaded(true);
@@ -57,8 +69,8 @@ export default function CinemaStudio({ userId, characters, initialCharacterId }:
   }, [draftKey]);
   useEffect(() => {
     if (!loaded) return;
-    try { localStorage.setItem(draftKey, JSON.stringify({ characterId, shots, quality, pending, applied: applied.slice(-40), studioLoras } satisfies Draft)); } catch { /* storage may be full */ }
-  }, [loaded, draftKey, characterId, shots, quality, pending, applied, studioLoras]);
+    try { localStorage.setItem(draftKey, JSON.stringify({ characterId, shots, quality, pending, applied: applied.slice(-40), studioLoras, idea, target, title, synopsis } satisfies Draft)); } catch { /* storage may be full */ }
+  }, [loaded, draftKey, characterId, shots, quality, pending, applied, studioLoras, idea, target, title, synopsis]);
 
   useEffect(() => { void request("/api/scene-library").then((data) => setScenes(data.categories)).catch((e) => setError(e.message)); }, []);
   useEffect(() => {
@@ -100,7 +112,7 @@ export default function CinemaStudio({ userId, characters, initialCharacterId }:
   const total = shots.reduce((sum, shot) => sum + shot.seconds, 0);
   const incomplete = shots.findIndex((shot) => !shot.sceneId && !shot.location.trim() && !shot.direction.trim());
   const ready = shots.filter((shot) => shot.frameId && !shot.stale).length;
-  const disabled = busy || Boolean(active) || !character;
+  const disabled = busy || Boolean(active) || !character || Boolean(planning);
   const selectedShot = shots[Math.min(selected, shots.length - 1)];
 
   const edit = useCallback((key: string, patch: Partial<Shot>, invalidatesFrame = false) =>
@@ -130,6 +142,24 @@ export default function CinemaStudio({ userId, characters, initialCharacterId }:
     if (!active) return;
     try { await request("/api/jobs", { id: active.id }, "PATCH"); } catch (e) { setError((e as Error).message); }
   }
+  const toShots = (planned: Planned[]) => planned.map((item) => newShot({ ...item }));
+  const current = (): Planned[] => shots.map((shot) => ({ sceneId: shot.sceneId, location: shot.location, clothing: shot.clothing, direction: shot.direction, sound: shot.sound, seconds: shot.seconds }));
+  async function direct(mode: "plan" | "revise") {
+    if (mode === "plan" && shots.some((shot) => shot.frameId) && !window.confirm("Planning again replaces the current shots and their opening frames. Continue?")) return;
+    setPlanning(mode); setError("");
+    try {
+      const result = await request("/api/cinema-plan", { characterId, idea, mode, note: mode === "revise" ? note : undefined, targetSeconds: target ? Number(target) : undefined, current: mode === "revise" ? current() : undefined });
+      setShots(toShots(result.shots)); setTitle(result.title); setSynopsis(result.synopsis); setSelected(0); setNote("");
+    } catch (e) { setError((e as Error).message); } finally { setPlanning(""); }
+  }
+  async function rewrite(index: number) {
+    setPlanning("shot"); setError("");
+    try {
+      const result = await request("/api/cinema-plan", { characterId, idea, mode: "shot", index, note: shotNote, current: current() });
+      const next = result.shot as Planned;
+      setShots((items) => items.map((shot, i) => i === index ? { ...shot, ...next, ...(shot.frameId ? { stale: true, approved: false } : {}) } : shot)); setShotNote("");
+    } catch (e) { setError((e as Error).message); } finally { setPlanning(""); }
+  }
   const step = active ? (active.payload.cinema?.frames_only ? "Making opening frames" : "Rendering your film") : "";
 
   return <section className={styles.studio} aria-labelledby="cinema-heading">
@@ -145,6 +175,23 @@ export default function CinemaStudio({ userId, characters, initialCharacterId }:
         </select></label>
       </div>
     </header>
+
+    <section className={styles.director} aria-label="Director">
+      <h2>Your idea</h2>
+      <textarea rows={3} maxLength={1500} value={idea} disabled={disabled} onChange={(event) => setIdea(event.target.value)} placeholder="A day in the life of the character, from sunrise to sunset. It rains at some point." />
+      <div className={styles.directorRow}>
+        <label>Length<select value={target} disabled={disabled} onChange={(event) => setTarget(event.target.value)}>
+          <option value="">Let the director decide</option><option value="30">About 30 seconds</option><option value="60">About 1 minute</option><option value="90">About 90 seconds</option><option value="120">About 2 minutes</option>
+        </select></label>
+        <button type="button" disabled={disabled || idea.trim().length < 3} onClick={() => void direct("plan")}>{planning === "plan" ? "The director is planning…" : title ? "Plan again" : "Plan my film"}</button>
+      </div>
+      {title && <details className={styles.treatment} open><summary>{title}</summary><p>{synopsis}</p></details>}
+      {title && <div className={styles.directorRow}>
+        <input aria-label="Ask for a change" value={note} maxLength={600} disabled={disabled} onChange={(event) => setNote(event.target.value)} placeholder="Ask for a change: make it rain earlier, add a gym scene…" />
+        <button type="button" className="secondary" disabled={disabled || note.trim().length < 3} onClick={() => void direct("revise")}>{planning === "revise" ? "Revising…" : "Revise plan"}</button>
+      </div>}
+      <p className={styles.note}>The director only suggests. Nothing renders until you press a render button below, and every field can be edited.</p>
+    </section>
 
     <div className={styles.storyboard} role="list" aria-label="Storyboard">
       {shots.map((shot, index) => <div role="listitem" key={shot.key} className={styles.frame} data-selected={index === selected} data-state={shot.frameId ? (shot.stale ? "stale" : shot.approved ? "approved" : "ready") : "empty"}>
@@ -167,6 +214,7 @@ export default function CinemaStudio({ userId, characters, initialCharacterId }:
 
     {selectedShot && <section className={styles.editor} aria-label={`Shot ${selected + 1}`}>
       <h2>Shot {selected + 1}</h2>
+      {selectedShot.reason && <p className={styles.note}>Why this shot: {selectedShot.reason}</p>}
       <div className={styles.grid}>
         <label>Scene<select value={selectedShot.sceneId} disabled={disabled} onChange={(event) => edit(selectedShot.key, { sceneId: event.target.value }, true)}>
           <option value="">Custom scene (describe it below)</option>
@@ -179,6 +227,10 @@ export default function CinemaStudio({ userId, characters, initialCharacterId }:
       <label>What happens<textarea rows={3} maxLength={800} value={selectedShot.direction} disabled={disabled} onChange={(event) => edit(selectedShot.key, { direction: event.target.value })} placeholder="She looks up from her phone and laughs, then glances out of the window." /></label>
       <details className={styles.advanced}><summary>Advanced</summary>
         <label>Sound<input maxLength={400} value={selectedShot.sound} disabled={disabled} onChange={(event) => edit(selectedShot.key, { sound: event.target.value })} placeholder="Cafe chatter and a coffee machine hiss" /></label>
+        {idea.trim().length >= 3 && <div className={styles.directorRow}>
+          <input aria-label="Different take" value={shotNote} maxLength={600} disabled={disabled} onChange={(event) => setShotNote(event.target.value)} placeholder="Optional: how should this shot be different?" />
+          <button type="button" className="secondary" disabled={disabled} onClick={() => void rewrite(selected)}>{planning === "shot" ? "Rewriting…" : "Rewrite this shot"}</button>
+        </div>}
         {selectedShot.seconds > 10 && <p className={styles.note}>Shots longer than 10 seconds have not been tested on this model yet.</p>}
         <label className={styles.check}><input type="checkbox" checked={studioLoras} disabled={disabled} onChange={(event) => setStudioLoras(event.target.checked)} /> Apply studio LoRAs (such as realism) to every frame and video</label>
         <button type="button" className="secondary" disabled={shots.length <= 1 || disabled} onClick={() => { setShots((items) => items.filter((shot) => shot.key !== selectedShot.key)); setSelected(Math.max(0, selected - 1)); }}>Remove this shot</button>

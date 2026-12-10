@@ -39,6 +39,8 @@ The Cinema tab is a storyboard. Each shot has a scene (a saved scene, or a custo
 1. **Make opening frames** renders one frame per shot. Review them on the storyboard, press ↻ to remake one, and ✓ to mark it approved. Editing a shot's scene, location or outfit marks its frame "Outdated".
 2. **Render film** renders the videos from the frames shown (making any missing or outdated frame first) and joins them with hard cuts. **Make frames and render film** does both in one click. The film is saved to the Library.
 
+**Idea box (AI director).** Type a short idea, optionally pick a length, and press **Plan my film**. DeepSeek expands it into a title, a treatment and a shot list: for each shot it picks one of your saved scenes or writes a custom location, and writes the outfit, camera set-up, action, sound and length. It only suggests: nothing renders until you press a render button, and every field stays editable. **Revise plan** applies a note to the whole plan, and **Rewrite this shot** redoes one shot. The planner prompt and the candid phone-footage style are editable on the AI prompts page (Cinema planner).
+
 All frames are rendered before any video, so each model loads once. Shots longer than 10 seconds have not been tested on the pod yet.
 
 **Studio LoRAs** (LoRA library tab) are defaults applied to every opening frame and video, such as a realism LoRA. A LoRA saved on a scene, or chosen for a shot, overrides the default weight for the same file and stage. Each job allows eight LoRAs in total. Opening-frame LoRAs only reach the swap when their name starts with [H3 Image].

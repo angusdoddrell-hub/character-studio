@@ -31,3 +31,13 @@
 .actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .result video { width: min(100%, 320px); border-radius: 12px; background: #111; display: block; }
 @media (max-width: 640px) { .grid { grid-template-columns: 1fr; } }
+
+.director { display: grid; gap: 10px; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: #fff; }
+.director h2 { margin: 0; font-size: 1.05rem; }
+.director textarea, .director input { width: 100%; }
+.directorRow { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+.directorRow label { display: grid; gap: 4px; font-size: 13px; }
+.directorRow input { flex: 1 1 260px; width: auto; }
+.treatment { padding: 10px 12px; border-radius: 10px; background: #f6f2ff; }
+.treatment summary { cursor: pointer; font-weight: 650; }
+.treatment p { margin: 8px 0 0; font-size: 14px; line-height: 1.5; }
