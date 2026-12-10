@@ -119,7 +119,7 @@ const primaryTabs: Tab[] = [
   "Connections",
 ];
 const shortTabLabels: Partial<Record<Tab, string>> = {
-  "Image generator": "Images",
+  "Image generator": "Captions",
   "Scene library": "Scenes",
   "LoRA library": "LoRAs",
   "AI prompts": "Prompts",
@@ -965,11 +965,11 @@ export default function Studio() {
           )}
           {tab === "Enhance" && session && <ReferenceEnhancer userId={session.user.id} characters={characters.map(({ id, name }) => ({ id, name }))} />}
           {tab === "Image generator" && !authLoading && (
-            <><ImageEdit characters={characters.map(({ id, name }) => ({ id, name }))} /><details style={{ marginTop: 32 }}><summary>Caption tools and OpenAI image generator</summary><ImageGenerator
+            <><ImageGenerator
               signedIn={Boolean(session)}
               onStore={async (file, characterId) => { const result = await localUpload(file, "image", setProgress); if (characterId) await assignMedia(result.id, characterId); else window.dispatchEvent(new Event("studio-media-changed")); setProgress(null); await refresh(); }}
               characters={characters.map((item) => ({ id: item.id, name: item.name }))}
-            /></details></>
+            /><details style={{ marginTop: 32 }}><summary>Edit an image with AI (Qwen)</summary><ImageEdit characters={characters.map(({ id, name }) => ({ id, name }))} /></details></>
           )}
           {tab === "Characters" && !authLoading && !dataLoading && (
             <>
@@ -1289,7 +1289,6 @@ export default function Studio() {
           )}
           {tab === "AI prompts" && (
             <section className="prompt-history">
-              {session && <QwenSystemPrompts />}
               {session && <QwenSystemPrompts provider="deepseek" />}
               {false && <>
               <div className="prompt-history-tools">

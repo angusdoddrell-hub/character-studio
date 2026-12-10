@@ -144,36 +144,39 @@ export async function deepseek(instruction, image, schema, metadata = {}) {
     });
   const content = [{ type: "text", text: instruction }];
   if (image) content.push({ type: "image_url", image_url: { url: image } });
-  const response = await fetch("https://api.deepseek.com/chat/completions", {
-    method: "POST",
-    signal: AbortSignal.timeout(120000),
-    headers: {
-      Authorization: `Bearer ${process.env.DEEPSEEK_API_KEY}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      model,
-      thinking: { type: "disabled" },
-      messages: [
-        {
-          role: "system",
-          content: systemPrompt,
-        },
-        { role: "user", content },
-      ],
-      response_format: { type: "json_object" },
-      max_tokens: 3000,
-    }),
-  });
-  if (!response.ok)
-    throw new Error(
-      `DeepSeek returned HTTP ${response.status}; check worker credentials and quota`,
-    );
-  const result = await response.json();
-  const outputContent = result.choices?.[0]?.message?.content;
-  if (result.choices?.[0]?.finish_reason === "length" || !outputContent?.trim())
-    throw new Error(
-      "DeepSeek returned incomplete or empty JSON. Retry the job; no GPU render was submitted.",
-    );
-  return schema.parse(JSON.parse(outputContent));
+  // Profiles are extraction (1.0); suggestions and plans are creative writing (1.3), per DeepSeek's guidance.
+  const temperature = schema === Profile ? 1.0 : 1.3;
+  // JSON mode can return blank content even when finishing normally, so retry once before failing.
+  let lastProblem = "";
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const response = await fetch("https://api.deepseek.com/chat/completions", {
+      method: "POST",
+      signal: AbortSignal.timeout(120000),
+      headers: {
+        Authorization: `Bearer ${process.env.DEEPSEEK_API_KEY}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model,
+        thinking: { type: "disabled" },
+        temperature,
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content },
+        ],
+        response_format: { type: "json_object" },
+        max_tokens: 3000,
+      }),
+    });
+    if (!response.ok) {
+      if (response.status >= 500 && attempt === 0) { lastProblem = `HTTP ${response.status}`; continue; }
+      throw new Error(`DeepSeek returned HTTP ${response.status}; check worker credentials and quota`);
+    }
+    const result = await response.json();
+    const outputContent = result.choices?.[0]?.message?.content;
+    if (result.choices?.[0]?.finish_reason === "length" || !outputContent?.trim()) { lastProblem = "incomplete or empty JSON"; continue; }
+    try { return schema.parse(JSON.parse(outputContent)); }
+    catch (error) { lastProblem = error instanceof Error ? error.message : "invalid JSON"; }
+  }
+  throw new Error(`DeepSeek returned ${lastProblem || "an unusable answer"}. Retry the job; no GPU render was submitted.`);
 }

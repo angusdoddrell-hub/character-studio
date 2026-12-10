@@ -200,7 +200,8 @@ export default function ImageGenerator({
   return (
     <><section className="image-generator">
       <div className="image-generator-form">
-        <label htmlFor="image-generation-prompt">Describe the image</label>
+        <h2>Create a new image</h2>
+        <label htmlFor="image-generation-prompt">Describe the image (OpenAI)</label>
         <textarea
           id="image-generation-prompt"
           value={prompt}
@@ -226,7 +227,7 @@ export default function ImageGenerator({
         )}
         <label className={styles.toggle}><input type="checkbox" checked={autoCaption}
           onChange={(event) => setAutoCaption(event.target.checked)} disabled={busy || !signedIn} /> Add AI caption</label>
-        {autoCaption && <label>Caption provider<select value={captionProvider} disabled={busy} onChange={(event) => setCaptionProvider(event.target.value as "auto" | "openai" )}><option value="auto">Default (DeepSeek / Qwen)</option><option value="openai">OpenAI</option></select></label>}
+        {autoCaption && <label>Caption provider<select value={captionProvider} disabled={busy} onChange={(event) => setCaptionProvider(event.target.value as "auto" | "openai" )}><option value="auto">Default (DeepSeek)</option><option value="openai">OpenAI</option></select></label>}
         <div className="image-generator-actions">
           <button
             type="button"
@@ -282,8 +283,8 @@ export default function ImageGenerator({
             onDrop={(event) => { event.preventDefault(); setDragging(false); uploadImage(event.dataTransfer.files[0]); }}>
             <input type="file" accept="image/png,image/jpeg,image/webp" disabled={busy}
               onChange={(event) => uploadImage(event.target.files?.[0])} />
-            <strong>{busy ? "Generating image…" : "Upload an image to caption"}</strong>
-            <span>Choose a file or drag a PNG, JPEG, or WebP here.</span>
+            <strong>{busy ? "Generating image…" : "Add a Snapchat-style caption to a photo"}</strong>
+            <span>Choose a file or drag a PNG, JPEG, or WebP here, or pick a saved image below.</span>
           </label>
         )}
       </div>

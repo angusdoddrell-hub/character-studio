@@ -169,20 +169,15 @@ export default function ImageCaptionEditor({ source, original, description, sign
     {editable && enabled && <div className={styles.controls}>
       <label htmlFor="image-caption">Caption</label>
       <textarea id="image-caption" rows={2} value={caption} maxLength={160} disabled={Boolean(busy)} onChange={(event) => setCaption(event.target.value)} placeholder="Type a caption or ask AI to suggest one." />
-      {providers?.qwen && original && <label>Image description for Qwen
-        <input value={context} maxLength={4000} disabled={Boolean(busy)} onChange={(event) => setContext(event.target.value)} placeholder="Optional context for the caption" />
-      </label>}
       <div className={styles.actions}>
         <button type="button" className="secondary" disabled={!photo || Boolean(busy)} onClick={() => void suggest("auto")}>{busy === "auto" ? "Writing caption…" : "Suggest caption"}</button>
-        {providers?.qwen && providers.deepseek && <button type="button" className="secondary" disabled={!photo || Boolean(busy)} onClick={() => void suggest("qwen")}>Use Qwen</button>}
         {providers && <button type="button" className="secondary" title={!providers.openai ? "Add an OpenAI API key in Settings" : undefined} disabled={!providers.openai || !photo || Boolean(busy)} onClick={() => void suggest("openai")}>Use OpenAI</button>}
       </div>
-      {(busy === "auto" || busy === "deepseek" || busy === "qwen" || busy === "openai") && <CaptionProgress provider={busy === "openai" ? "OpenAI" : busy === "deepseek" || (busy === "auto" && providers?.deepseek) ? "DeepSeek" : "Qwen"} />}
+      {(busy === "auto" || busy === "deepseek" || busy === "qwen" || busy === "openai") && <CaptionProgress provider={busy === "openai" ? "OpenAI" : busy === "deepseek" || (busy === "auto" && providers?.deepseek) ? "DeepSeek" : "DeepSeek"} />}
       {providers?.deepseek && <small>DeepSeek uses a small copy of this image to write its suggestion.</small>}
-      {providers?.qwen && <small>Qwen uses this image and your caption system prompt.</small>}
       {providers && !providers.openai && <small>Add an OpenAI API key in Settings to enable OpenAI captions.</small>}
       {writer && <small role="status">Suggested by {writer}.</small>}
-      {providers && !providers.deepseek && !providers.qwen && !providers.openai && <small>Connect an AI provider in Settings for caption suggestions.</small>}
+      {providers && !providers.deepseek && !providers.openai && <small>Connect an AI provider in Settings for caption suggestions.</small>}
     </div>}
     {error && <p className="image-generator-error" role="alert">{error}</p>}
     <div className={styles.actions}>

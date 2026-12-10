@@ -176,12 +176,9 @@ function CaptionClip({ clip, description, onRemove }: { clip: Clip; description:
     <label className={styles.toggle}><input type="checkbox" checked={enabled} disabled={busy} onChange={(event) => setEnabled(event.target.checked)} /> Add caption band</label>
     {enabled && <div className={styles.controls}>
       <label>Video caption<textarea rows={2} value={caption} maxLength={160} disabled={busy} onChange={(event) => setCaption(event.target.value)} placeholder="Type a caption or ask AI to suggest one." /></label>
-      {providers?.qwen && !description && <label>Video description for Qwen
-        <input value={context} maxLength={4000} disabled={busy} onChange={(event) => setContext(event.target.value)} placeholder="Optional context for the caption" />
-      </label>}
+      
       <div className={styles.actions}>
         <button type="button" className="secondary" disabled={busy || !dimensions.width} onClick={() => void suggest("auto")}>Suggest caption</button>
-        {providers?.deepseek && providers.qwen && <button type="button" className="secondary" disabled={busy || !dimensions.width} onClick={() => void suggest("qwen")}>Use Qwen</button>}
         {providers && <button type="button" className="secondary" title={!providers.openai ? "Add an OpenAI API key in Settings" : undefined} disabled={!providers.openai || busy || !dimensions.width} onClick={() => void suggest("openai")}>Use OpenAI</button>}
       </div>
       {captionProvider && <CaptionProgress provider={captionProvider} />}
