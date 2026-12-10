@@ -1,4 +1,5 @@
-import { createReadStream, existsSync } from "node:fs";
+import { createReadStream, existsSync, readFileSync } from "node:fs";
+import { parseEnv } from "node:util";
 import {
   mkdir,
   rm,
@@ -57,6 +58,10 @@ import { seedVrWorkflow } from "./seedvr-workflow.mjs";
 import { comfyError } from "./comfy-error.mjs";
 import { qwenImageEditWorkflow } from "./qwen-image-edit.mjs";
 import { applyRenderEvent, renderNodes, watchRenderProgress } from "./h3-progress.mjs";
+// In Docker the web app saves Settings to STUDIO_ENV_PATH; read them here too so a restart picks up a new pod URL or password.
+if (process.env.STUDIO_ENV_PATH && existsSync(process.env.STUDIO_ENV_PATH)) {
+  for (const [key, value] of Object.entries(parseEnv(readFileSync(process.env.STUDIO_ENV_PATH, "utf8")))) if (value !== "") process.env[key] = value;
+}
 if (!process.env.STUDIO_PASSWORD)
   throw Error("Set STUDIO_PASSWORD in .env.local");
 const root = process.env.COMFY_ROOT || "/workspace/ComfyUI",
