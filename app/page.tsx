@@ -22,6 +22,7 @@ import CharacterMedia from "./character-media";
 import H3Studio from "./h3-studio";
 import CinemaStudio from "./cinema-studio";
 import StudioLoras from "./studio-loras";
+import { loraType } from "@/lib/h3-image-lora.mjs";
 import VideoCaptionEditor from "./video-caption-editor";
 import MediaPicker, { assignMedia } from "./media-picker";
 import QwenSystemPrompts from "./qwen-system-prompts";
@@ -39,6 +40,7 @@ type Asset = {
   source_url?: string | null;
   trigger_words?: string;
   default_weight?: number | null;
+  lora_type?: string;
   trashed?: number;
 };
 type Character = {
@@ -1195,7 +1197,7 @@ export default function Studio() {
                 const form = event.currentTarget;
                 const values = new FormData(form);
                 void action(async () => {
-                  await queue("import", { url: values.get("url"), name: values.get("name"), trigger_words: values.get("trigger_words"), kind: "lora" });
+                  await queue("import", { url: values.get("url"), name: values.get("name"), trigger_words: values.get("trigger_words"), lora_type: values.get("lora_type"), kind: "lora" });
                   form.reset();
                   setMessage("LoRA download queued. It will appear here when ready; check the queue for progress or errors.");
                 });
@@ -1204,6 +1206,7 @@ export default function Studio() {
                 <p>Save a direct .safetensors download to this server, ready to select for a generation.</p>
                 <label>LoRA name<input name="name" required maxLength={120} placeholder="My H3 LoRA" /></label>
                 <label>Direct HTTPS download link<input name="url" type="url" required placeholder="https://…" /></label>
+                <div className="lora-type" role="radiogroup" aria-label="LoRA is for"><span>For</span><label><input type="radio" name="lora_type" value="video" defaultChecked /> Video</label><label><input type="radio" name="lora_type" value="image" /> Image</label></div>
                 <label>Trigger words (optional)<input name="trigger_words" maxLength={2000} placeholder="word or phrase, another trigger" /></label>
                 <p className="muted">Use a direct download URL or a Hugging Face file link. Some sources require access credentials.</p>
                 <button disabled={!session || busy}>Download to library</button>
@@ -1212,10 +1215,10 @@ export default function Studio() {
               </details>
               <div className="library-toolbar"><input placeholder="Search LoRAs…" aria-label="Search LoRAs" value={search} onChange={(e) => setSearch(e.target.value)} /><span>{assets.filter((a) => a.kind === "lora").length} in library</span></div>
               <div className="lora-list">{assets.filter((a) => a.kind === "lora" && a.name.toLowerCase().includes(search.toLowerCase())).map((a) => <article className="lora-card" key={a.id}>
-                <div className="lora-card-header"><div className="lora-icon" aria-hidden="true">✳</div><div className="lora-card-title"><h3>{a.name}</h3><small>{(a.size / 1024 ** 2).toFixed(1)} MB · safetensors</small></div><span className="lora-weight">{a.default_weight ?? 0.8} default</span></div>
+                <div className="lora-card-header"><div className="lora-icon" aria-hidden="true">✳</div><div className="lora-card-title"><h3>{a.name}</h3><small>{(a.size / 1024 ** 2).toFixed(1)} MB · safetensors</small></div><span className="lora-weight">{loraType(a) === "image" ? "Image" : "Video"} · {a.default_weight ?? 0.8} default</span></div>
                 <div className="lora-facts"><div><span>TRIGGER WORDS</span><p>{a.trigger_words || "None set"}</p></div><div><span>SOURCE</span><p>{a.source_url?.startsWith("https://") ? <a href={a.source_url} target="_blank" rel="noopener noreferrer">Open download link ↗</a> : "Not saved"}</p></div></div>
-                <details className="lora-edit"><summary>Edit details</summary><form key={`${a.id}:${a.source_url || ""}:${a.trigger_words || ""}:${a.default_weight}`} onSubmit={(event) => { event.preventDefault(); const values = new FormData(event.currentTarget); void action(async () => { const weight = String(values.get("default_weight") || "").trim(); const response = await fetch(`/api/loras/${encodeURIComponent(a.id)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: String(values.get("name") || "").trim(), source_url: String(values.get("source_url") || "").trim(), trigger_words: String(values.get("trigger_words") || ""), default_weight: weight === "" ? null : Number(weight) }) }); const result = await response.json(); if (!response.ok) throw Error(result.error || "Could not save LoRA details."); await refresh(); setMessage("LoRA details saved."); }); }}>
-                  <label>Name<input name="name" maxLength={200} defaultValue={a.name} required /></label><label>Download link<input name="source_url" type="url" maxLength={8192} defaultValue={a.source_url || ""} placeholder="https://…" /></label><label>Trigger words <small>Optional · comma-separated</small><textarea name="trigger_words" rows={2} maxLength={2000} defaultValue={a.trigger_words || ""} placeholder="Leave empty if none are needed" /></label><label>Default weight <small>Used when newly selected</small><input name="default_weight" type="number" min={-2} max={2} step="0.05" defaultValue={a.default_weight ?? ""} placeholder="0.8" /></label><button type="submit" disabled={busy}>Save details</button></form></details>
+                <details className="lora-edit"><summary>Edit details</summary><form key={`${a.id}:${a.source_url || ""}:${a.trigger_words || ""}:${a.default_weight}`} onSubmit={(event) => { event.preventDefault(); const values = new FormData(event.currentTarget); void action(async () => { const weight = String(values.get("default_weight") || "").trim(); const response = await fetch(`/api/loras/${encodeURIComponent(a.id)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: String(values.get("name") || "").trim(), source_url: String(values.get("source_url") || "").trim(), trigger_words: String(values.get("trigger_words") || ""), default_weight: weight === "" ? null : Number(weight), lora_type: String(values.get("lora_type") || "video") }) }); const result = await response.json(); if (!response.ok) throw Error(result.error || "Could not save LoRA details."); await refresh(); setMessage("LoRA details saved."); }); }}>
+                  <label>Name<input name="name" maxLength={200} defaultValue={a.name} required /></label><label>Download link<input name="source_url" type="url" maxLength={8192} defaultValue={a.source_url || ""} placeholder="https://…" /></label><label>Trigger words <small>Optional · comma-separated</small><textarea name="trigger_words" rows={2} maxLength={2000} defaultValue={a.trigger_words || ""} placeholder="Leave empty if none are needed" /></label><label>For<select name="lora_type" defaultValue={loraType(a)}><option value="video">Video</option><option value="image">Image</option></select></label><label>Default weight <small>Used when newly selected</small><input name="default_weight" type="number" min={-2} max={2} step="0.05" defaultValue={a.default_weight ?? ""} placeholder="0.8" /></label><button type="submit" disabled={busy}>Save details</button></form></details>
                 <div className="lora-card-actions"><button className="text-button" type="button" onClick={() => void action(async () => { await downloadAsset(a.id); })}>Download file</button><button className="text-button lora-delete" type="button" disabled={busy} onClick={() => { if (!window.confirm(`Remove “${a.name}” from your LoRA library? A recovery copy will be kept on this server.`)) return; void action(async () => { const response = await fetch(`/api/loras/${encodeURIComponent(a.id)}`, { method: "DELETE" }); const result = await response.json(); if (!response.ok) throw Error(result.error || "Could not remove LoRA."); await refresh(); setMessage("LoRA removed. A recovery copy remains on this server."); }); }}>Remove</button></div>
               </article>)}</div>
               {!assets.some((a) => a.kind === "lora" && a.name.toLowerCase().includes(search.toLowerCase())) && <p className="lora-empty">{search ? "No LoRAs match your search." : "Your library is empty. Upload a file or import a download link to get started."}</p>}

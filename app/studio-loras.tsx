@@ -1,11 +1,11 @@
 "use client";
 import { useEffect, useState } from "react";
-import { isH3ImageLora } from "@/lib/h3-image-lora.mjs";
+import { loraFitsStage } from "@/lib/h3-image-lora.mjs";
 import styles from "./studio-loras.module.css";
 
 type Row = { asset_id: string; stage: "still" | "video"; weight: number; bypassed: boolean };
 type Settings = { loras: Row[]; still_bypassed: boolean; video_bypassed: boolean };
-type Asset = { id: string; name: string; kind: string; default_weight?: number | null };
+type Asset = { id: string; name: string; kind: string; default_weight?: number | null; lora_type?: string };
 const empty: Settings = { loras: [], still_bypassed: false, video_bypassed: false };
 
 // LoRAs applied by default to every opening frame and video, on top of any scene LoRAs.
@@ -41,7 +41,7 @@ export default function StudioLoras({ assets }: { assets: Asset[] }) {
           <select aria-label="LoRA" value={row.asset_id} onChange={(event) => change(index, { asset_id: event.target.value, weight: loras.find((a) => a.id === event.target.value)?.default_weight ?? 0.8 })}>
             <option value="">Choose a LoRA</option>
             {row.asset_id && !loras.some((a) => a.id === row.asset_id) && <option value={row.asset_id} disabled>No longer available — remove this row</option>}
-            {loras.map((a) => <option key={a.id} value={a.id} disabled={settings.loras.some((o, i) => i !== index && o.stage === stage && o.asset_id === a.id)}>{a.name}{stage === "still" && !isH3ImageLora(a.name) ? " · video only" : ""}</option>)}
+            {loras.filter((a) => a.id === row.asset_id || loraFitsStage(a, stage)).map((a) => <option key={a.id} value={a.id} disabled={settings.loras.some((o, i) => i !== index && o.stage === stage && o.asset_id === a.id)}>{a.name}</option>)}
           </select>
           <label className={styles.switch}><input type="checkbox" role="switch" aria-label="Use this LoRA" checked={!row.bypassed} onChange={(event) => change(index, { bypassed: !event.target.checked })} /></label>
           <button type="button" className="secondary" aria-label="Remove LoRA" onClick={() => setSettings((prev) => ({ ...prev, loras: prev.loras.filter((_, i) => i !== index) }))}>✕</button>
@@ -51,7 +51,7 @@ export default function StudioLoras({ assets }: { assets: Asset[] }) {
           <input type="number" aria-label="Weight value" min={-2} max={2} step={0.05} value={Number.isFinite(row.weight) ? row.weight : ""} onChange={(event) => change(index, { weight: event.target.value === "" ? Number.NaN : Number(event.target.value) })} />
         </div>
       </div>)}
-      <button type="button" className="secondary" disabled={!loras.length || settings.loras.length >= 8} onClick={() => setSettings((prev) => ({ ...prev, loras: [...prev.loras, { asset_id: "", stage, weight: 0.8, bypassed: false }] }))}>+ Add a LoRA</button>
+      <button type="button" className="secondary" disabled={!loras.some((a) => loraFitsStage(a, stage)) || settings.loras.length >= 8} onClick={() => setSettings((prev) => ({ ...prev, loras: [...prev.loras, { asset_id: "", stage, weight: 0.8, bypassed: false }] }))}>+ Add a LoRA</button>
     </section>)}
     <div className={styles.footer}>
       <button type="button" disabled={busy || invalid || JSON.stringify(settings) === saved} onClick={() => void save()}>{busy ? "Saving…" : "Save studio LoRAs"}</button>

@@ -1,13 +1,13 @@
 "use client";
 import { useEffect, useState } from "react";
 import MediaPicker from "./media-picker";
-import { isH3ImageLora } from "@/lib/h3-image-lora.mjs";
+import { loraFitsStage } from "@/lib/h3-image-lora.mjs";
 
 type LoraRow = { asset_id: string; stage: "still" | "video"; weight: number; bypassed: boolean };
 type LoraSettings = { loras: LoraRow[]; still_bypassed: boolean; video_bypassed: boolean };
 type Category = { id: string; name: string; prompt: string; lora_settings?: LoraSettings | null; location_id?: string };
 type SceneImage = { id: string; category_id: string; asset_id: string; trashed?: boolean };
-type Asset = { id: string; name: string; kind: string; default_weight?: number | null };
+type Asset = { id: string; name: string; kind: string; default_weight?: number | null; lora_type?: string };
 
 async function json(url: string, init?: RequestInit) {
   const response = await fetch(url, init);
@@ -25,7 +25,7 @@ function SceneLoraEditor({ category, assets, busy, update }: { category: Categor
     {(["still", "video"] as const).map((stage) => <div className="scene-lora-stage" key={stage}>
       <div className="scene-lora-heading"><strong>{stage === "still" ? "Opening frame" : "Video"}</strong><label className="scene-bypass"><input type="checkbox" checked={stage === "still" ? settings.still_bypassed : settings.video_bypassed} onChange={(event) => setSettings((prev) => ({ ...prev, [stage === "still" ? "still_bypassed" : "video_bypassed"]: event.target.checked }))} /> Bypass all</label></div>
       {settings.loras.map((row, index) => row.stage !== stage ? null : <div className="scene-lora-row" key={index}>
-        <label>LoRA<select value={row.asset_id} onChange={(event) => changeRow(index, { asset_id: event.target.value, weight: available.find((item) => item.id === event.target.value)?.default_weight ?? 0.8 })}><option value="">Choose a LoRA</option>{row.asset_id && !available.some((asset) => asset.id === row.asset_id) && <option value={row.asset_id}>Unavailable — remove or replace</option>}{available.map((asset) => <option value={asset.id} key={asset.id} disabled={settings.loras.some((other, i) => i !== index && other.stage === stage && other.asset_id === asset.id)}>{asset.name}{stage === "still" && !isH3ImageLora(asset.name) ? " · video only" : ""}</option>)}</select></label>
+        <label>LoRA<select value={row.asset_id} onChange={(event) => changeRow(index, { asset_id: event.target.value, weight: available.find((item) => item.id === event.target.value)?.default_weight ?? 0.8 })}><option value="">Choose a LoRA</option>{row.asset_id && !available.some((asset) => asset.id === row.asset_id) && <option value={row.asset_id}>Unavailable — remove or replace</option>}{available.filter((asset) => asset.id === row.asset_id || loraFitsStage(asset, stage)).map((asset) => <option value={asset.id} key={asset.id} disabled={settings.loras.some((other, i) => i !== index && other.stage === stage && other.asset_id === asset.id)}>{asset.name}</option>)}</select></label>
         <label>Weight<input type="number" min={-2} max={2} step="0.05" value={row.weight} onChange={(event) => changeRow(index, { weight: event.target.value === "" ? Number.NaN : Number(event.target.value) })} /></label>
         <label className="scene-use"><input type="checkbox" checked={!row.bypassed} onChange={(event) => changeRow(index, { bypassed: !event.target.checked })} /> Use</label>
         <button type="button" className="scene-remove" aria-label={`Remove ${available.find((asset) => asset.id === row.asset_id)?.name || "LoRA"}`} onClick={() => setSettings((prev) => ({ ...prev, loras: prev.loras.filter((_, i) => i !== index) }))}>✕</button>

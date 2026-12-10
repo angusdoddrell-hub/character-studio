@@ -6,7 +6,7 @@ export async function GET(request: Request) {
     const {db,user}=await context(request);
     const assets=database.prepare(`SELECT a.*, j.kind AS job_kind, EXISTS(SELECT 1 FROM media_trash t WHERE t.asset_id=a.id AND t.user_id=a.user_id) AS trashed,
       COALESCE(NULLIF(m.source_url,''), CASE WHEN j.kind='import' THEN json_extract(j.payload,'$.url') END) AS source_url,
-      COALESCE(m.trigger_words,'') AS trigger_words, m.default_weight AS default_weight
+      COALESCE(m.trigger_words,'') AS trigger_words, m.default_weight AS default_weight, COALESCE(m.lora_type,'') AS lora_type
       FROM assets a LEFT JOIN jobs j ON j.id=a.id AND j.user_id=a.user_id
       LEFT JOIN lora_metadata m ON m.id=a.id AND m.user_id=a.user_id
       WHERE a.user_id=? ORDER BY a.created_at DESC`).all(user.id).map(({source_url,job_kind,...a})=>({

@@ -79,6 +79,7 @@ const schema = z.discriminatedUnion("kind", [
       kind: z.enum(["image", "video", "lora"]),
       name: z.string().min(1).max(120),
       trigger_words: z.string().trim().max(2000).optional(),
+      lora_type: z.enum(["image", "video"]).optional(),
     }),
   }),
   z.object({

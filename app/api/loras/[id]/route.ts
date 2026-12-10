@@ -10,9 +10,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const { db, user } = await context(request);
     const { id } = await params;
     if (!db.get("assets", { id, user_id: user.id, kind: "lora" })) return Response.json({ error: "LoRA not found." }, { status: 404 });
-    const body = z.object({ name: z.string().trim().min(1).max(200).optional(), source_url: z.union([z.literal(""), z.url().max(8192).refine((v) => { const u = new URL(v); return u.protocol === "https:" && !u.username && !u.password; }, "Use an HTTPS link without embedded credentials.")]), trigger_words: z.string().trim().max(2000), default_weight: z.number().min(-2).max(2).nullable().optional() }).parse(await request.json());
+    const body = z.object({ name: z.string().trim().min(1).max(200).optional(), source_url: z.union([z.literal(""), z.url().max(8192).refine((v) => { const u = new URL(v); return u.protocol === "https:" && !u.username && !u.password; }, "Use an HTTPS link without embedded credentials.")]), trigger_words: z.string().trim().max(2000), default_weight: z.number().min(-2).max(2).nullable().optional(), lora_type: z.enum(["image", "video"]).optional() }).parse(await request.json());
     if (body.name) database.prepare("UPDATE assets SET name=? WHERE id=? AND user_id=?").run(body.name, id, user.id);
-    db.insert("lora_metadata", { id, user_id: user.id, source_url: body.source_url, trigger_words: body.trigger_words, default_weight: body.default_weight === undefined ? (db.get("lora_metadata", { id, user_id: user.id })?.default_weight ?? null) : body.default_weight }, true);
+    db.insert("lora_metadata", { id, user_id: user.id, source_url: body.source_url, trigger_words: body.trigger_words, lora_type: body.lora_type ?? (db.get("lora_metadata", { id, user_id: user.id })?.lora_type || ""), default_weight: body.default_weight === undefined ? (db.get("lora_metadata", { id, user_id: user.id })?.default_weight ?? null) : body.default_weight }, true);
     return Response.json({ ok: true });
   } catch (error) { return failure(error); }
 }

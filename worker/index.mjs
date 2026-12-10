@@ -39,7 +39,7 @@ import {
   phoneFinish,
 } from "./media.mjs";
 import { resolveH3Models } from "./h3-models.mjs";
-import { resolveH3ImageModels, swapPrompt, swapMegapixels, buildH3ImageSwapWorkflow, isH3ImageLora, generatePrompt, openingMoment, generateSize, buildH3ImageGenerateWorkflow } from "./h3-image-swap.mjs";
+import { resolveH3ImageModels, swapPrompt, swapMegapixels, buildH3ImageSwapWorkflow, isH3ImageLora, loraType, generatePrompt, openingMoment, generateSize, buildH3ImageGenerateWorkflow } from "./h3-image-swap.mjs";
 import {
   H3_PREVIEW_STEPS,
   h3StillSteps,
@@ -290,7 +290,7 @@ async function importFile(job, dir) {
         if (Array.isArray(data.trainedWords)) triggers = data.trainedWords.filter((word) => typeof word === "string").join(", ").slice(0, 2000);
       } catch { /* A private or unavailable metadata API should not block an imported file. */ }
     }
-    insert("lora_metadata", { id: a.id, user_id: job.user_id, source_url: job.payload.url, trigger_words: triggers }, true);
+    insert("lora_metadata", { id: a.id, user_id: job.user_id, source_url: job.payload.url, trigger_words: triggers, lora_type: job.payload.lora_type || "" }, true);
   }
   if (kind === "image") await profile(job, a, dir);
 }
@@ -580,6 +580,8 @@ async function renderH3(job, dir, override, segment) {
     if (!prompts.still?.trim() || !prompts.video?.trim()) throw Error("The pod did not return both H3 prompts.");
   }
   if (!job.result?.prompts) patch(job, { result: { ...job.result, models, prompts } });
+  // A LoRA counts as an image LoRA by the type chosen when it was added, else by its name.
+  const isImageLoraAsset = (j, id) => { const asset = owned("assets", id, j.user_id); return loraType({ name: asset.name, lora_type: get("lora_metadata", { id, user_id: j.user_id })?.lora_type }) === "image" && !/character swap/i.test(asset.name); };
   const stage = async (id, index, preserveOriginal = false) => {
     const asset = owned("assets", id, job.user_id);
     if (asset.kind !== "image") throw Error("Expected a reference image.");
@@ -654,7 +656,7 @@ async function renderH3(job, dir, override, segment) {
           // No scene: write a new photo from the shot direction, with the character as <Picture 1>.
           const reference = await stage(identity, 0, true);
           const background = p.background_asset_id ? await stage(p.background_asset_id, "background", true) : undefined;
-          const extra = await stagePodLoras((p.loras || []).filter((lora) => lora.stage === "still" && lora.weight !== 0 && isH3ImageLora(owned("assets", lora.asset_id, job.user_id).name)), true);
+          const extra = await stagePodLoras((p.loras || []).filter((lora) => lora.stage === "still" && lora.weight !== 0 && isImageLoraAsset(job, lora.asset_id)), true);
           patch(job, { result: { ...job.result, image_models: imageModels } });
           if (!p.still_only) await planVideoNodes();
           return buildH3ImageGenerateWorkflow({ models: imageModels, reference, background, prompt: prompts.still, ...generateSize(p), seed: p.seed, loras: extra, output: "studio/" + job.id + "-gen" });
@@ -668,11 +670,11 @@ async function renderH3(job, dir, override, segment) {
         const background = p.background_asset_id ? await stage(p.background_asset_id, "background", true) : undefined;
         // Only library LoRAs named "[H3 Image] ..." are made for this model; Ref2VA adapters would corrupt it.
         const stillLoras = (p.loras || []).filter((lora) => lora.stage === "still" && lora.weight !== 0);
-        const compatible = stillLoras.filter((lora) => isH3ImageLora(owned("assets", lora.asset_id, job.user_id).name));
+        const compatible = stillLoras.filter((lora) => isImageLoraAsset(job, lora.asset_id));
         const skipped = stillLoras.length - compatible.length;
         const extra = await stagePodLoras(compatible, true);
         patch(job, { result: { ...job.result, image_models: imageModels,
-          ...(skipped ? { swap_notice: `${skipped} first-frame LoRA${skipped === 1 ? " was" : "s were"} not applied: only LoRAs named "[H3 Image] ..." work with the H3 Image swap.` } : {}) } });
+          ...(skipped ? { swap_notice: `${skipped} first-frame LoRA${skipped === 1 ? " was" : "s were"} not applied: only LoRAs marked for Image work with the H3 Image swap.` } : {}) } });
         if (!p.still_only) await planVideoNodes();
         return buildH3ImageSwapWorkflow({ models: imageModels, scene, reference, background, prompt: prompts.still, megapixels: swapMegapixels(p), seed: p.seed, loras: extra, output: `studio/${job.id}-swap` });
       }

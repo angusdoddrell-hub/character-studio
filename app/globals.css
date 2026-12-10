@@ -1762,3 +1762,6 @@ progress {
 .pod-model-group .pod-model-list { margin: 14px 0 0; }
 .settings-panel { line-height: 1.55; }
 .settings-panel section { min-width: 0; }
+
+.lora-type { display: flex; align-items: center; gap: 14px; }
+.lora-type label { display: flex; align-items: center; gap: 6px; }

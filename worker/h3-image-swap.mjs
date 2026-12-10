@@ -55,8 +55,8 @@ export function swapPrompt({ direction = "", scene = "", outfit = "", makeup = "
   ].filter(Boolean).join(" ");
 }
 
-import { isH3ImageLora } from "../lib/h3-image-lora.mjs";
-export { isH3ImageLora };
+import { isH3ImageLora, loraType } from "../lib/h3-image-lora.mjs";
+export { isH3ImageLora, loraType };
 
 export function swapMegapixels(shot) {
   return (shot.still_resolution ?? shot.quality) === "standard" ? 1 : 2;

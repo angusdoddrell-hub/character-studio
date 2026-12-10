@@ -77,3 +77,13 @@ test("cinema shots get studio LoRAs on top of their scene and custom shots too",
   const scene = prepareCinemaShots(db, owner, shot, ["ref"], 2, [], 1, studio)[0];
   assert.deepEqual(scene.loras, [{ asset_id: "L1", stage: "video", weight: 0.4 }]);
 });
+
+import { loraType, loraFitsStage } from "../lib/h3-image-lora.mjs";
+test("a LoRA's chosen type wins; older ones fall back to their name", () => {
+  assert.equal(loraType({ name: "Realism People", lora_type: "image" }), "image");
+  assert.equal(loraType({ name: "[H3 Image] Candid", lora_type: "video" }), "video");
+  assert.equal(loraType({ name: "[H3 Image] Candid", lora_type: "" }), "image");
+  assert.equal(loraType({ name: "Some video LoRA" }), "video");
+  assert.equal(loraFitsStage({ name: "x", lora_type: "image" }, "still"), true);
+  assert.equal(loraFitsStage({ name: "x", lora_type: "image" }, "video"), false);
+});
