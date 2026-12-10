@@ -12,6 +12,8 @@ import ImageGenerator from "./image-generator";
 import ImageEdit from "./image-edit";
 import { starters, type Starter } from "@/lib/starters";
 import SettingsPanel from "./settings-panel";
+import Library from "./library";
+import CharacterPosts from "./character-posts";
 import SceneStudio from "./scene-studio";
 import PodModels from "./pod-models";
 import CharacterReferences from "./character-references";
@@ -92,6 +94,7 @@ type SavedTemplate = {
 };
 type Tab =
   | "Characters"
+  | "Library"
   | "Generation"
   | "Cinema"
   | "Enhance"
@@ -104,6 +107,7 @@ type Tab =
   | "Connections";
 const primaryTabs: Tab[] = [
   "Characters",
+  "Library",
   "Generation",
   "Cinema",
   "Enhance",
@@ -123,6 +127,7 @@ const shortTabLabels: Partial<Record<Tab, string>> = {
 const routableTabs: Tab[] = primaryTabs;
 const icons: Record<Tab, string> = {
   Characters: "◈",
+  Library: "▦",
   Generation: "▶",
   Cinema: "▤",
   Enhance: "✦",
@@ -136,6 +141,7 @@ const icons: Record<Tab, string> = {
 };
 const sectionPaths: Record<Tab, string> = {
   Characters: "/",
+  Library: "/?library=library",
   Generation: "/?library=generation",
   Cinema: "/?library=cinema",
   Enhance: "/?library=enhance",
@@ -897,6 +903,8 @@ export default function Studio() {
               <p>
                 {tab === "Characters"
                   ? "One identity. Endless possibilities."
+                  : tab === "Library"
+                    ? "Every finished video and image. Press Post to add one to its character's grid."
                   : tab === "Scene library"
                       ? "Save a set of starting images for each location or look."
                     : tab === "Motion library"
@@ -939,6 +947,7 @@ export default function Studio() {
               Loading your workspace…
             </p>
           )}
+          {tab === "Library" && session && <Library />}
           {tab === "Scene library" && session && <SceneStudio />}
           {tab === "Generation" && session && (
             <H3Studio
@@ -1065,47 +1074,12 @@ export default function Studio() {
                   </section>
                   <CharacterReferences key={character.id} characterId={character.id} originalId={character.asset_id} originalUrl={asset(character.asset_id)?.url} />
                   <CharacterMedia key={character.id} characterId={character.id} />
-                  <div className="gallery-heading">
-                    <h3>
-                      ▦ Generations <span>{gallery.length}</span>
-                    </h3>
-                  </div>
-                  {gallery.length ? (
-                    <div className="gallery-grid">
-                      {gallery.map((g) => (
-                        <button
-                          key={g.id}
-                          className="generation-card"
-                          disabled={Boolean(asset(g.asset_id)?.trashed)}
-                          onClick={() => setDetail(g)}
-                        >
-                          {asset(g.asset_id)?.trashed ? <p>Video is in trash. Restore it in the media browser.</p> : <video
-                            src={asset(g.asset_id)?.url}
-                            muted
-                            playsInline
-                            preload="metadata"
-                          />}
-                          <span className="video-mark">▷</span>
-                          <div>
-                            <p>{g.caption}</p>
-                            <small>
-                              {String(g.settings.mode)} · seed{" "}
-                              {String(g.settings.seed)}
-                            </small>
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="gallery-empty">
-                      <span>▦</span>
-                      <h3>A new story starts here</h3>
-                      <p>
-                        Your character’s generated videos will appear in this
-                        grid.
-                      </p>
-                    </div>
-                  )}
+                  <CharacterPosts key={"posts-" + character.id} characterId={character.id} onOpenVideo={(assetId) => {
+                    const g = gallery.find((item) => item.asset_id === assetId);
+                    if (!g || asset(g.asset_id)?.trashed) return false;
+                    setDetail(g);
+                    return true;
+                  }} />
                 </>
               ) : (
                 <section className="welcome">

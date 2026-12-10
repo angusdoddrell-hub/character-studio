@@ -1,0 +1,23 @@
+.library-filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-bottom: 16px; }
+.library-filters label { display: grid; gap: 4px; font-size: 13px; }
+.library-count { margin-left: auto; color: #6b6878; font-size: 13px; }
+.library-grid, .post-grid { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.library-grid { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.post-grid { grid-template-columns: repeat(3, 1fr); max-width: 640px; }
+.library-tile { position: relative; display: grid; gap: 6px; }
+.library-open, .post-grid button { position: relative; display: block; width: 100%; padding: 0; border: 0; background: #1a1a22; border-radius: 6px; overflow: hidden; cursor: pointer; }
+.library-open { aspect-ratio: 9 / 16; }
+.post-grid li { aspect-ratio: 1 / 1; }
+.post-grid button { height: 100%; border-radius: 2px; }
+.library-open img, .library-open video, .post-grid img, .post-grid video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.library-open .video-mark, .post-grid .video-mark { position: absolute; top: 8px; right: 8px; color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, .6); }
+.post-button { position: absolute; top: 8px; left: 8px; padding: 5px 12px; border-radius: 999px; border: 0; font-size: 12px; font-weight: 600; background: rgba(255, 255, 255, .92); color: #20202a; box-shadow: 0 1px 4px rgba(0, 0, 0, .3); cursor: pointer; }
+.post-button.posted { background: var(--accent); color: #fff; }
+.post-button:disabled { opacity: .6; cursor: wait; }
+.library-meta { display: grid; line-height: 1.25; }
+.library-meta small { color: #6b6878; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.modal.lightbox { max-width: 520px; display: grid; gap: 10px; }
+.modal.lightbox img, .modal.lightbox video { width: 100%; max-height: 72vh; object-fit: contain; background: #111; border-radius: 8px; }
+.lightbox-caption { margin: 0; font-size: 14px; }
+.post-grid-section { margin-top: 24px; }
+@media (max-width: 640px) { .library-grid { grid-template-columns: repeat(2, 1fr); } .post-grid { max-width: none; } }
