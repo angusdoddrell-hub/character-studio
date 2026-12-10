@@ -49,7 +49,7 @@ export function swapPrompt({ direction = "", scene = "", outfit = "", makeup = "
       : "Preserve the background and everyone else in the scene, and match the light in the source shot.",
     HAIR.test(direction)
       ? "Carry over the reference character's face and skin; follow the requested hair change."
-      : "Carry over the reference character's face, hair colour, hairstyle and skin.",
+      : "Carry over the reference character's face, freckles, eye colour, hair colour, hairstyle, hair length and skin. Replace all of the original person's hair; none of it remains.",
     REFLECTION.test(text) ? "Also update any mirror reflection of the person and keep held objects." : "",
     direction.trim() ? `Requested change: ${direction.trim()}` : "",
   ].filter(Boolean).join(" ");

@@ -83,7 +83,7 @@ import { generatePrompt, generateSize, buildH3ImageGenerateWorkflow } from "../w
 test("expression and hairstyle requests relax only the matching keep-clause", () => {
   const smile = swapPrompt({ direction: "laughing, eyes closed" });
   assert.match(smile, /Change the face to match the requested expression/);
-  assert.match(smile, /hairstyle and skin/);
+  assert.match(smile, /hairstyle, hair length and skin/);
   const ponytail = swapPrompt({ direction: "hair in a long ponytail" });
   assert.match(ponytail, /follow the requested hair change/);
   assert.match(ponytail, /expression and gaze direction/);
