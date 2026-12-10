@@ -10,7 +10,12 @@ test("a scene shot keeps its scene and drops the location", () => {
   assert.equal(shot.sceneId, "scene-1");
   assert.equal(shot.location, "");
   assert.equal(shot.clothing, "grey tee");
-  assert.match(shot.direction, /^Camera: front-camera selfie\. wakes up/);
+  assert.equal(shot.direction, "wakes up and squints at her phone");
+});
+
+test("only custom shots get a camera direction", () => {
+  const custom = normalizeShot({ ...good, source: "custom", location: "a kitchen" }, ids);
+  assert.match(custom.direction, /^Camera: front-camera selfie\. wakes up/);
 });
 
 test("custom shots join place, time and weather; unknown scene ids become custom", () => {

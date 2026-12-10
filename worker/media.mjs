@@ -313,7 +313,7 @@ export async function lastFrame(source, destination) {
 
 // Re-encode hard cuts with uniform timing and audio, including silent clips.
 export async function joinH3Segments(sources, destination) {
-  if (sources.length < 2 || sources.length > 6) throw Error("A long scene needs two to six segments.");
+  if (sources.length < 2 || sources.length > 40) throw Error("A long scene needs two to forty segments.");
   const args = ["-nostdin", "-y", "-v", "error"];
   const streams = [];
   let input = 0;

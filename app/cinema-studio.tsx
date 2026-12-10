@@ -234,6 +234,7 @@ export default function CinemaStudio({ userId, characters, initialCharacterId }:
       setPending((current) => ({ ...current, [job.id]: list.map((shot) => shot.key) }));
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
+  const [reviewFirst, setReviewFirst] = useState(true);
   const needFrames = shots.filter((shot) => !shot.frameId || shot.stale);
   async function cancel() {
     if (!active) return;
@@ -300,7 +301,8 @@ export default function CinemaStudio({ userId, characters, initialCharacterId }:
         <div className={styles.toolbarRight}>
           <label className={styles.zoom}>Zoom<input type="range" min={12} max={48} step={2} value={scale} onChange={(event) => setScale(Number(event.target.value))} /></label>
           {needFrames.length > 0 && <button type="button" className="secondary" disabled={disabled || incomplete >= 0} onClick={() => void queue(needFrames)}>{needFrames.length === shots.length ? "Make frames" : `Make ${needFrames.length} ${needFrames.length === 1 ? "frame" : "frames"}`}</button>}
-          <button type="button" disabled={disabled || incomplete >= 0 || shots.length < 2} onClick={() => void queue(null)}>{ready === shots.length ? "Render film" : "Make frames and render"}</button>
+          <label className={styles.zoom} title="Stops after the opening frames so you can remake bad ones before the slow video step."><input type="checkbox" checked={reviewFirst} onChange={(event) => setReviewFirst(event.target.checked)} /> Review frames first</label>
+          <button type="button" disabled={disabled || incomplete >= 0 || shots.length < 2} onClick={() => void (reviewFirst && needFrames.length ? queue(needFrames) : queue(null))}>{ready === shots.length ? "Render film" : reviewFirst ? "Make frames to review" : "Make frames and render"}</button>
         </div>
       </div>
       <div className={styles.track} role="list" aria-label="Shots in order">
@@ -377,6 +379,7 @@ export default function CinemaStudio({ userId, characters, initialCharacterId }:
       </div>
     </section>}
 
+    {!active && reviewFirst && shots.length > 0 && ready === shots.length && !filmJob && <p className={styles.note}>All frames are ready. Check them on the storyboard, remake any bad ones with ↻, then press Render film.</p>}
     {error && <p className={styles.problem} role="alert">{error}</p>}
     {incomplete >= 0 && <p className={styles.note}>Shot {incomplete + 1} needs a scene, a location or something that happens.</p>}
     {active && <div className={styles.status} role="status"><strong>{step}</strong> · {active.stage || "Starting"}{active.cancel_requested ? " · stopping" : ""}<button type="button" className="secondary" onClick={() => void cancel()}>Cancel</button>

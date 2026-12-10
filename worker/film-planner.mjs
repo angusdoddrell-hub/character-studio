@@ -1,7 +1,7 @@
 import { deepseekPromptText } from "./qwen.mjs";
 import { normalizePlan, normalizeSingle } from "../lib/film-plan.mjs";
 
-const SHOT_SHAPE = { source: "scene or custom", scene_id: "id from saved_scenes, or empty for custom", location_id: "id from saved_locations if this beat happens in one, else empty", location: "custom shots, or a shot in a saved location: the place and what is visible", time_of_day: "sunrise", weather: "overcast", camera: "front-camera selfie", outfit: "complete outfit", makeup: "short makeup phrase or empty", action: "observable action in order", sound: "ambience and non-verbal sounds", seconds: 10, why: "one short sentence" };
+const SHOT_SHAPE = { source: "scene or custom", scene_id: "id from saved_scenes, or empty for custom", location_id: "id from saved_locations if this beat happens in one, else empty", location: "custom shots, or a shot in a saved location: the place and what is visible", time_of_day: "sunrise", weather: "overcast", camera: "only for custom shots with no saved scene (empty for saved-scene shots, the scene image already fixes the camera): front-camera selfie", outfit: "complete outfit", makeup: "short makeup phrase or empty", action: "observable action in order", sound: "ambience and non-verbal sounds", seconds: 10, why: "one short sentence" };
 const PLAN_SHAPE = { title: "Short title", synopsis: "The expanded story, a short paragraph or two", shots: [SHOT_SHAPE] };
 
 // Asks DeepSeek for a whole plan, or one rewritten shot. Plans are long structured output, so sampling stays at DeepSeek's default 1.0: 1.3 made the tail of long plans incoherent.

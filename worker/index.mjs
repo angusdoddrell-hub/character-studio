@@ -770,7 +770,9 @@ async function renderCinema(job, dir) {
   }
   const shotPayload = (index, extra) => {
     const shot = shots[index];
-    const brief = [shot.direction, shot.clothing ? `Her outfit stays the same throughout: ${shot.clothing}.` : ""].filter(Boolean).join(" ");
+    // A scene image already fixes the camera, so an old "Camera: ..." prefix is dropped for scene shots.
+    const action = shot.scene_asset_id ? String(shot.direction || "").replace(/^\s*Camera:[^.]*\.\s*/i, "") : shot.direction;
+    const brief = [action, shot.clothing ? `Her outfit stays the same throughout: ${shot.clothing}.` : ""].filter(Boolean).join(" ");
     return { ...p, brief, seconds: shot.seconds, still_method: "swap", scene_prompt: shot.scene_prompt, scene_asset_id: shot.scene_asset_id || undefined,
       continuity_asset_id: undefined, cinema_shot: true, outfit: shot.clothing || "", makeup: shot.makeup || "", background_asset_id: shot.background_asset_id, setting: shot.scene_asset_id ? "" : (shot.location || shot.location_description || ""), references: shot.references, loras: shot.loras, cinema_override: undefined, auto_caption: false,
       audio_direction: shot.sound || p.audio_direction || "", seed: (p.seed + index) % 2147483647, ...extra };
