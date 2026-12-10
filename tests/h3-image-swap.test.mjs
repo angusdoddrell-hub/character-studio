@@ -1,0 +1,72 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { resolveH3ImageModels, swapPrompt, swapMegapixels, buildH3ImageSwapWorkflow } from "../worker/h3-image-swap.mjs";
+
+const info = {
+  UNETLoader: { input: { required: { unet_name: [["minimax_h3_ref2va_pruned_int8_convrot.safetensors", "minimax_h3_image_pruned_int8_convrot.safetensors"]] } } },
+  CLIPLoader: { input: { required: { clip_name: [["qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors"]] } } },
+  VAELoader: { input: { required: { vae_name: [["minimax_h3_video_vae_fp16.safetensors", "minimax_h3_image_vae_fp16.safetensors"]] } } },
+  LoraLoaderModelOnly: { input: { required: { lora_name: [["studio/abc.safetensors", "h3_image_character_swap_v1.safetensors"]] } } },
+};
+
+test("resolves the H3 Image files, not the video models", () => {
+  const models = resolveH3ImageModels(info);
+  assert.equal(models.unet, "minimax_h3_image_pruned_int8_convrot.safetensors");
+  assert.equal(models.vae, "minimax_h3_image_vae_fp16.safetensors");
+  assert.equal(models.lora, "h3_image_character_swap_v1.safetensors");
+});
+
+test("names the missing file when something is not installed", () => {
+  assert.throws(() => resolveH3ImageModels({ ...info, UNETLoader: { input: { required: { unet_name: [[]] } } } }), /H3 Image model/);
+  assert.throws(() => resolveH3ImageModels({ ...info, LoraLoaderModelOnly: { input: { required: { lora_name: [["studio/x.safetensors"]] } } } }), /character swap LoRA/);
+});
+
+test("prompt keeps the scene outfit unless clothing is directed, and is gender neutral", () => {
+  const plain = swapPrompt({ direction: "She smiles" });
+  assert.match(plain, /Keep the clothing from <Picture 1>/);
+  assert.doesNotMatch(plain, /woman/i);
+  assert.match(swapPrompt({ direction: "wearing a red dress" }), /Follow the requested clothing change/);
+  assert.doesNotMatch(swapPrompt({ direction: "wearing a red dress" }), /Keep the clothing from/);
+  assert.match(swapPrompt({ scene: "Taking a selfie in her bedroom mirror" }), /mirror reflection/);
+  assert.doesNotMatch(swapPrompt({}), /mirror reflection/);
+});
+
+test("graph edits the scene with one reference, 6 steps, cfg 1 and the swap LoRA at 1.0", () => {
+  const graph = buildH3ImageSwapWorkflow({ models: resolveH3ImageModels(info), scene: "scene.png", reference: "ref.png", prompt: "p", megapixels: 2, seed: 7, output: "studio/x" });
+  const nodes = Object.values(graph);
+  const sampler = nodes.find((n) => n.class_type === "KSampler").inputs;
+  assert.equal(sampler.steps, 6);
+  assert.equal(sampler.cfg, 1);
+  assert.equal(sampler.seed, 7);
+  assert.equal(nodes.find((n) => n.class_type === "LoraLoaderModelOnly").inputs.strength_model, 1);
+  const conditioning = nodes.find((n) => n.class_type === "MiniMaxH3ImageConditioning").inputs;
+  assert.deepEqual(conditioning["images.image_0"], ["6", 0]);
+  assert.deepEqual(conditioning["images.image_1"], ["8", 0]);
+  assert.equal(graph[5].inputs.image, "scene.png");
+  assert.equal(graph[8].inputs.image, "ref.png");
+  assert.equal(graph[6].inputs.megapixels, 2);
+  assert.equal(nodes.filter((n) => n.class_type === "SaveImage").length, 1);
+});
+
+test("megapixels follow the still resolution setting", () => {
+  assert.equal(swapMegapixels({ still_resolution: "standard" }), 1);
+  assert.equal(swapMegapixels({ quality: "high" }), 2);
+  assert.equal(swapMegapixels({ quality: "standard", still_resolution: "high" }), 2);
+  assert.throws(() => buildH3ImageSwapWorkflow({ models: {}, scene: "s.png" }), /scene image and a character reference/);
+});
+
+import { isH3ImageLora } from "../worker/h3-image-swap.mjs";
+test("only LoRAs named for H3 Image are applied, never the swap adapter twice", () => {
+  assert.equal(isH3ImageLora("[H3 Image] Super-Detail"), true);
+  assert.equal(isH3ImageLora("Realism People"), false);
+  assert.equal(isH3ImageLora("[H3 Image] Character swap (Akatz v1)"), false);
+});
+
+test("extra H3 Image LoRAs chain after the swap adapter into the sampler", () => {
+  const graph = buildH3ImageSwapWorkflow({ models: resolveH3ImageModels(info), scene: "s.png", reference: "r.png", prompt: "p", seed: 1, output: "o",
+    loras: [{ name: "studio/a.safetensors", strength: 0.5 }, { name: "studio/b.safetensors", strength: 0.8 }] });
+  assert.deepEqual(graph[20].inputs.model, ["4", 0]);
+  assert.deepEqual(graph[21].inputs.model, ["20", 0]);
+  assert.deepEqual(graph[11].inputs.model, ["21", 0]);
+  assert.equal(graph[21].inputs.strength_model, 0.8);
+});

@@ -111,6 +111,9 @@ def installed(asset, scanned):
     if asset.get("id", "").startswith("qwen_edit_"):
         filename = os.path.join("/workspace/ComfyUI/models", asset["folder"], asset["filename"])
         return os.path.isfile(filename) and os.path.getsize(filename) > 1024
+    if asset.get("id", "").startswith("h3img_"):
+        filename = os.path.join("/workspace/ComfyUI/models", asset["folder"], asset["filename"])
+        return os.path.isfile(filename) and os.path.getsize(filename) > 1024
     if asset.get("id", "").startswith("seedvr2_"):
         filename = os.path.join("/workspace/ComfyUI/models/SEEDVR2", asset["filename"])
         return os.path.isfile(filename) and os.path.getsize(filename) > 1024
@@ -129,6 +132,25 @@ for asset_id, label, filename in seedvr_files:
         "id": asset_id, "label": label, "kind": "optional", "folder": "SEEDVR2", "filename": filename,
         "patterns": [filename], "url": "https://huggingface.co/numz/SeedVR2_comfyUI/resolve/main/" + filename,
         "note": "Optional local reference-image enhancement."
+    })
+
+# MiniMax H3 Image (dedicated 16 MP image model) and the Akatz character-swap
+# LoRA. The text encoder (qwen3vl_32b_minimax_h3_nvfp4_awq) is shared with the
+# H3 video pack. Revisions are pinned to the commits named on the LoRA card.
+h3_image_revision = "0bb149f51e3156ed4b90dd45d5620346bfe1df8f"
+h3_image_files = [
+    ("h3img_unet", "MiniMax H3 Image · INT8 ConvRot", "diffusion_models", "minimax_h3_image_pruned_int8_convrot.safetensors",
+     f"https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/{h3_image_revision}/diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors"),
+    ("h3img_vae", "MiniMax H3 Image · VAE", "vae", "minimax_h3_image_vae_fp16.safetensors",
+     f"https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/{h3_image_revision}/vae/minimax_h3_image_vae_fp16.safetensors"),
+    ("h3img_swap_lora", "H3 Image character swap LoRA (Akatz v1)", "loras", "h3_image_character_swap_v1.safetensors",
+     "https://huggingface.co/akatz-ai/MiniMax-H3-Image-Character-Swap-LoRA/resolve/main/h3_image_character_swap_v1.safetensors"),
+]
+for asset_id, label, folder, filename, url in h3_image_files:
+    downloads.CATALOG.setdefault("h3-video", []).append({
+        "id": asset_id, "label": label, "kind": "optional", "folder": folder,
+        "filename": filename, "patterns": [filename], "url": url,
+        "note": "Required for the H3 Image character-swap opening frame.",
     })
 
 # The ComfyUI Qwen Image Edit 2509 workflow uses these independently of the

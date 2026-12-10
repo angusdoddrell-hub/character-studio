@@ -1,0 +1,6 @@
+FROM angusdoddrell1/character-studio-runpod:h3-image-edit-r2
+
+# Adds the MiniMax H3 Image model, VAE and character-swap LoRA to the Pod models
+# download list. Only the manager script changes; weights stay in /workspace.
+COPY runpod/yi_boot.py /opt/studio/yi_boot.py
+RUN python -m py_compile /opt/studio/yi_boot.py

@@ -14,6 +14,14 @@ A private character video studio. **No Supabase account or migrations are requir
 
 Back up the whole `data` folder. Keep `.env.local` private.
 
+## H3 Image character swap (default first frame)
+
+**Generations → First-frame workflow → H3 Image character swap** edits the scene image directly with the dedicated MiniMax H3 Image model and the Akatz character-swap LoRA: the scene is `<Picture 1>` and the first identity reference is `<Picture 2>`. It takes about 25 seconds on an RTX 6000 Ada, uses 6 steps (CFG 1, euler/simple), and renders at about 1 MP (standard still resolution) or 2 MP (high). The scene's own outfit is kept unless your direction mentions clothing. It needs a scene image. The older replacement and original Ref2VA workflows remain available.
+
+Install three files from **Settings → Pod models → H3 Image · character swap** (about 22 GB; **Download all** fetches every missing model): the H3 Image INT8 ConvRot model, its VAE, and the swap LoRA. The workflow also uses the H3 Qwen3-VL text encoder from the H3 pack. These buttons need the pod image `angusdoddrell1/character-studio-runpod:h3-image-swap-r1` (build it with `docker build -f runpod/Dockerfile.h3-image-swap -t angusdoddrell1/character-studio-runpod:h3-image-swap-r1 .`, push it, then set it as the pod's container image). Until then, download the same files into `/workspace/ComfyUI/models` with `curl -L -C - -o`. Pods need ComfyUI 0.45 or newer.
+
+First-frame LoRAs from the library are applied to this workflow only when their name starts with `[H3 Image]`, because Ref2VA adapters are not compatible with H3 Image. The MiniMax H3 Image community licence applies to these models.
+
 ## Cinema and reference enhancement
 
 Use **Characters** to label reference images as front, back, portrait, side or three-quarter, and mark a preferred image for each view. Generation and Cinema offer front/back, four-view and all-reference presets; you can also select individual images. When a view is missing, the studio falls back to the original character image and shows a warning. H3's reference limit still applies.

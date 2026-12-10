@@ -43,7 +43,7 @@ type Shot = {
   audio_direction?: string;
   first_frame_id?: string;
   still_quality?: "fast" | "full";
-  still_method?: "replacement" | "original";
+  still_method?: "swap" | "replacement" | "original";
   comparison?: { group: string; variant: "clean" | "selected" };
   loras: { stage: string; asset_id: string; weight: number }[];
 };
@@ -185,7 +185,7 @@ export default function H3Studio({ initialCharacterId, characters, loras, userId
   const [seconds, setSeconds] = useState("5");
   const [referenceLimit, setReferenceLimit] = useState<1 | 2 | 9>(2);
   const [stillQuality, setStillQuality] = useState<"fast" | "full">("full");
-  const [stillMethod, setStillMethod] = useState<"replacement" | "original">("replacement");
+  const [stillMethod, setStillMethod] = useState<"swap" | "replacement" | "original">("swap");
   const [useIdentityDetails, setUseIdentityDetails] = useState(false);
   const [firstFrameId, setFirstFrameId] = useState("");
   const [firstFrameName, setFirstFrameName] = useState("");
@@ -243,7 +243,7 @@ export default function H3Studio({ initialCharacterId, characters, loras, userId
         if (["2", "5", "10"].includes(saved.seconds)) setSeconds(saved.seconds);
         if (saved.replacementDefaultsVersion === 1 && [1, 2, 9].includes(saved.referenceLimit)) setReferenceLimit(saved.referenceLimit);
         if (["fast", "full"].includes(saved.stillQuality)) setStillQuality(saved.stillQuality);
-        if (saved.replacementDefaultsVersion === 1 && ["replacement", "original"].includes(saved.stillMethod)) setStillMethod(saved.stillMethod);
+        if (saved.replacementDefaultsVersion === 1 && ["swap", "replacement", "original"].includes(saved.stillMethod)) setStillMethod(saved.stillMethod);
         if (saved.replacementDefaultsVersion === 1 && typeof saved.useIdentityDetails === "boolean") setUseIdentityDetails(saved.useIdentityDetails);
         if (typeof saved.firstFrameId === "string") setFirstFrameId(saved.firstFrameId);
         if (typeof saved.firstFrameName === "string") setFirstFrameName(saved.firstFrameName.slice(0, 200));
@@ -535,7 +535,7 @@ export default function H3Studio({ initialCharacterId, characters, loras, userId
           <label>Character references<select value={referenceMode} onChange={(event) => { setReferenceMode(event.target.value as typeof referenceMode); setManualReferences([]); }}><option value="identity_pair">Front + three-quarter · tested</option><option value="front_back">Front + back</option><option value="four_views">Front + back + portrait + side</option><option value="all">All available</option></select></label>
           <label>Maximum character images<select value={referenceLimit} onChange={(event) => setReferenceLimit(Number(event.target.value) as 1 | 2 | 9)}><option value={1}>1 image</option><option value={2}>2 images</option><option value={9}>Up to 9 images</option></select></label>
           <label>Seed (optional)<input type="number" min={0} max={2147483646} step={1} value={seed} onChange={(event) => setSeed(event.target.value)} placeholder="Random" /></label>
-          {!cinema && <label>First-frame workflow<select value={stillMethod} onChange={(event) => setStillMethod(event.target.value as "replacement" | "original")}><option value="replacement">Character replacement · experimental</option><option value="original">Original Ref2VA</option></select></label>}
+          {!cinema && <label>First-frame workflow<select value={stillMethod} onChange={(event) => setStillMethod(event.target.value as "swap" | "replacement" | "original")}><option value="swap">H3 Image character swap · recommended</option><option value="replacement">Character replacement · experimental</option><option value="original">Original Ref2VA</option></select></label>}
           {!cinema && stillMethod === "original" && <label>First-frame quality<select value={stillQuality} onChange={(event) => setStillQuality(event.target.value as "fast" | "full")}><option value="full">Full · 20 steps</option><option value="fast">Fast draft · 8 steps</option></select></label>}
           </div>
           {refChoice.missing.length > 0 && <small>Missing views: {refChoice.missing.join(", ")}. The original reference will be used as a fallback.</small>}
@@ -543,7 +543,7 @@ export default function H3Studio({ initialCharacterId, characters, loras, userId
           <small>Selected: {refChoice.ids.slice(0, Math.min(referenceLimit, cinema ? 7 : sceneId ? 8 : 9)).map((id: string) => id === character?.assetId ? "original" : (refLabels.find((item) => item.asset_id === id)?.view?.replace("_", " ") || `reference ${availableRefs.indexOf(id) + 1}`)).join(", ") || "none"}. View labels guide the opening frame; video uses that frame.</small>
           <details className={styles.segmentEditor}><summary>Choose references manually</summary><small>Choose images to override the view set. Clear all to use the selected set.</small>{availableRefs.map((id, index) => <label className={styles.checkbox} key={id}><input type="checkbox" checked={validManual.includes(id)} onChange={(event) => setManualReferences((items) => event.target.checked ? [...items.filter((item) => availableRefs.includes(item)), id] : items.filter((item) => item !== id))} />{id === character?.assetId ? "Original" : `Reference ${index + 1}`} · {refLabels.find((item) => item.asset_id === id)?.view?.replace("_", " ") || "unlabeled"}</label>)}</details>
           <label className={styles.checkbox}><input type="checkbox" checked={useIdentityDetails} onChange={(event) => setUseIdentityDetails(event.target.checked)} /> Include saved distinguishing details in the prompts</label>{useIdentityDetails && <small>{character?.preserveDetails?.trim() || "No details saved yet. Add a few visible details in the character profile, such as glasses or distinctive markings."}</small>}<small>Reference images guide appearance. The AI-written profile is not sent; add only details you want to emphasize.</small>
-          <small>{stillMethod === "replacement" && !cinema ? "Replacement uses the scene as an experimental video reference and 8 accelerated steps. Its adapters download to the pod when first needed." : "The scene image uses its own reference slot. Full first frames use 20 steps; fast drafts and video use 8."}</small>
+          <small>{stillMethod === "swap" && !cinema ? "H3 Image edits the scene image directly: it keeps the scene and swaps in your character from the first reference. Needs a scene. Uses 6 steps at about 1 MP (standard) or 2 MP (high), and its own LoRA; first-frame LoRAs are not applied." : stillMethod === "replacement" && !cinema ? "Replacement uses the scene as an experimental video reference and 8 accelerated steps. Its adapters download to the pod when first needed." : "The scene image uses its own reference slot. Full first frames use 20 steps; fast drafts and video use 8."}</small>
         </fieldset>
         {!cinema && <details className={styles.advanced}><summary>Use a saved image as the first frame{firstFrameId ? " · selected" : ""}</summary><p className={styles.previewNote}>Animate an image from your library, such as one made with Qwen. H3 will skip its opening-frame render.</p><MediaPicker kind="image" label="Choose first frame" disabled={disabled} onSelect={(item) => { setFirstFrameId(item.id); setFirstFrameName(item.name); setFirstFrameUrl(item.url); }} />{firstFrameId && <div className={styles.savedFrame}>{firstFrameUrl && <img src={firstFrameUrl} alt="Selected first frame" />}<span>{firstFrameName || "Saved image selected"}</span><button type="button" className="secondary" onClick={() => { setFirstFrameId(""); setFirstFrameName(""); }}>Clear</button></div>}</details>}
         {cinema && <div className={styles.longScene}>
@@ -630,7 +630,7 @@ export default function H3Studio({ initialCharacterId, characters, loras, userId
         {job ? <JobProgress key={job.id} job={job} history={jobs} /> : <p role="status">{loaded ? "Start a shot to follow it here." : "Checking the queue…"}</p>}
         {jobs.length > 0 && <div className={styles.jobList} aria-label="Generation queue">
           {jobs.map((item) => <button key={item.id} type="button" className={styles.jobItem} data-selected={item.id === job?.id} aria-pressed={item.id === job?.id} onClick={() => setJobId(item.id)}>
-            <span>{characters.find((c) => c.id === item.payload.character_id)?.name || "Character"} · {item.payload.comparison ? (item.payload.comparison.variant === "clean" ? "First frame · no selected LoRAs" : "First frame · selected LoRAs") : item.payload.cinema ? "Cinema" : item.payload.still_only ? (item.payload.still_method === "replacement" ? "Replacement first frame" : item.payload.still_quality === "full" ? "Full first frame" : "Fast first frame") : "Video"}</span>
+            <span>{characters.find((c) => c.id === item.payload.character_id)?.name || "Character"} · {item.payload.comparison ? (item.payload.comparison.variant === "clean" ? "First frame · no selected LoRAs" : "First frame · selected LoRAs") : item.payload.cinema ? "Cinema" : item.payload.still_only ? (item.payload.still_method === "swap" ? "H3 Image swap first frame" : item.payload.still_method === "replacement" ? "Replacement first frame" : item.payload.still_quality === "full" ? "Full first frame" : "Fast first frame") : "Video"}</span>
             <small>{item.status === "running" && item.cancel_requested ? "Cancelling" : item.status.charAt(0).toUpperCase() + item.status.slice(1)}</small>
           </button>)}
         </div>}

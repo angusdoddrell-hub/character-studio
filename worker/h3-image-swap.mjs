@@ -1,0 +1,80 @@
+// Opening-frame character swap on the dedicated MiniMax H3 Image model.
+// The scene is the edit target (<Picture 1>); one character reference is
+// <Picture 2>. Graph and settings follow the Akatz "H3 Image Character Swap V1"
+// card (INT8 ConvRot base, LoRA at 1.0, 6 steps, CFG 1, euler/simple).
+export const H3_IMAGE_SWAP_LORA = "h3_image_character_swap_v1.safetensors";
+
+function choose(options, pattern, label) {
+  const match = options.find((name) => pattern.test(name));
+  if (!match) throw new Error(`Install ${label} from Pod models in Settings.`);
+  return match;
+}
+
+export function resolveH3ImageModels(info) {
+  const unets = info.UNETLoader?.input?.required?.unet_name?.[0] || [];
+  const clips = info.CLIPLoader?.input?.required?.clip_name?.[0] || [];
+  const vaes = info.VAELoader?.input?.required?.vae_name?.[0] || [];
+  const loras = info.LoraLoaderModelOnly?.input?.required?.lora_name?.[0] || [];
+  return {
+    unet: choose(unets, /minimax_h3_image_pruned_int8_convrot/i, "the H3 Image model"),
+    clip: choose(clips, /qwen3vl_32b_minimax_h3/i, "the H3 text encoder"),
+    vae: choose(vaes, /minimax_h3_image_vae/i, "the H3 Image VAE"),
+    lora: choose(loras, /(^|\/)h3_image_character_swap_v1\.safetensors$/i, "the H3 Image character swap LoRA"),
+  };
+}
+
+const CLOTHING = /\b(wear|wearing|outfit|dress|clothes|clothing|shirt|top|jacket|jeans|skirt|bikini|swimsuit|hoodie|coat|sweater)\b/i;
+const REFLECTION = /\b(mirror|reflection|reflect)\b/i;
+
+// The scene's own outfit is kept unless the user's direction mentions clothing.
+export function swapPrompt({ direction = "", scene = "" } = {}) {
+  const text = `${scene}\n${direction}`;
+  return [
+    "Replace the main person in <Picture 1> with the character from <Picture 2>.",
+    "Keep their position, pose, body placement, expression and gaze direction.",
+    CLOTHING.test(direction)
+      ? "Follow the requested clothing change."
+      : "Keep the clothing from <Picture 1>; do not copy the clothing from <Picture 2>.",
+    "Preserve the background and everyone else in the scene, and match the light in the source shot.",
+    "Carry over the reference character's face, hair colour, hairstyle and skin.",
+    REFLECTION.test(text) ? "Also update any mirror reflection of the person and keep held objects." : "",
+    direction.trim() ? `Requested change: ${direction.trim()}` : "",
+  ].filter(Boolean).join(" ");
+}
+
+// Library LoRAs made for H3 Image are named "[H3 Image] ...". The swap adapter itself is always applied automatically.
+export function isH3ImageLora(name = "") {
+  return /^\[H3 Image\]/i.test(name) && !/character swap/i.test(name);
+}
+
+export function swapMegapixels(shot) {
+  return (shot.still_resolution ?? shot.quality) === "standard" ? 1 : 2;
+}
+
+export function buildH3ImageSwapWorkflow({ models, scene, reference, prompt, megapixels = 2, seed, steps = 6, loras = [], output }) {
+  if (!scene || !reference) throw new Error("H3 Image swap needs a scene image and a character reference.");
+  const graph = {
+    1: { class_type: "UNETLoader", inputs: { unet_name: models.unet, weight_dtype: "default" } },
+    2: { class_type: "CLIPLoader", inputs: { clip_name: models.clip, type: "minimax", device: "default" } },
+    3: { class_type: "VAELoader", inputs: { vae_name: models.vae } },
+    4: { class_type: "LoraLoaderModelOnly", inputs: { model: ["1", 0], lora_name: models.lora, strength_model: 1 } },
+    5: { class_type: "LoadImage", inputs: { image: scene } },
+    6: { class_type: "ImageScaleToTotalPixels", inputs: { image: ["5", 0], upscale_method: "area", megapixels, resolution_steps: 32 } },
+    7: { class_type: "GetImageSize", inputs: { image: ["6", 0] } },
+    8: { class_type: "LoadImage", inputs: { image: reference } },
+    9: { class_type: "MiniMaxH3ImageConditioning", inputs: { clip: ["2", 0], vae: ["3", 0], prompt, width: ["7", 0], height: ["7", 1], "images.image_0": ["6", 0], "images.image_1": ["8", 0] } },
+    10: { class_type: "ConditioningZeroOut", inputs: { conditioning: ["9", 0] } },
+    11: { class_type: "KSampler", inputs: { seed, steps, cfg: 1, sampler_name: "euler", scheduler: "simple", denoise: 1, model: ["4", 0], positive: ["9", 0], negative: ["10", 0], latent_image: ["9", 1] } },
+    12: { class_type: "VAEDecode", inputs: { samples: ["11", 0], vae: ["3", 0] } },
+    13: { class_type: "SaveImage", inputs: { filename_prefix: output, images: ["12", 0] } },
+  };
+  // Optional extra H3 Image LoRAs chain after the swap adapter.
+  let model = ["4", 0];
+  loras.forEach((lora, index) => {
+    const id = String(20 + index);
+    graph[id] = { class_type: "LoraLoaderModelOnly", inputs: { model, lora_name: lora.name, strength_model: lora.strength } };
+    model = [id, 0];
+  });
+  graph[11].inputs.model = model;
+  return graph;
+}

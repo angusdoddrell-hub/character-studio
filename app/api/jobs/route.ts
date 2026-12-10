@@ -33,7 +33,7 @@ const schema = z.discriminatedUnion("kind", [
       seed: z.number().int().min(0).max(2147483646).optional(),
       still_only: z.boolean().default(false),
       still_quality: z.enum(["fast", "full"]).optional(),
-      still_method: z.enum(["replacement", "original"]).default("replacement"),
+      still_method: z.enum(["swap", "replacement", "original"]).default("replacement"),
       compare_stills: z.boolean().default(false),
       use_identity_details: z.boolean().default(false),
       auto_caption: z.boolean().default(false),
@@ -162,6 +162,10 @@ export async function POST(request: Request) {
         const workers = db.query("worker_status", {}, { order: "last_seen DESC" }).filter((w) => Date.now() - Date.parse(w.last_seen) < 90000);
         if (workers.length && !workers.some((w) => w.engines?.includes("h3-quality-stills-v1"))) throw Error("Restart the coordinator after its current job to enable full-quality first frames.");
       }
+      if (p.still_method === "swap") {
+        const workers = db.query("worker_status", {}, { order: "last_seen DESC" }).filter((w) => Date.now() - Date.parse(w.last_seen) < 90000);
+        if (workers.length && !workers.some((w) => w.engines?.includes("h3-image-swap-v1"))) throw Error("Restart the coordinator after its current job to enable H3 Image swap.");
+      }
       if (p.long_scene && p.still_only) throw Error("Long scenes must be queued as videos.");
       if (p.cinema && (p.still_only || p.long_scene || p.preview_job_id || p.first_frame_id)) throw Error("Cinema must be queued as a new video with its own shots.");
       if (p.cinema) {
@@ -198,7 +202,7 @@ export async function POST(request: Request) {
       const loras = withTriggers(p.loras);
       const availableReferences = characterReferenceIds(db, user.id, p.character_id);
       const labels = db.query("reference_labels", { user_id: user.id, character_id: p.character_id });
-      const choice = chooseReferenceViews(availableReferences, labels, p.reference_mode || (p.still_method === "replacement" ? "identity_pair" : "all"), p.reference_ids);
+      const choice = chooseReferenceViews(availableReferences, labels, p.reference_mode || (p.still_method !== "original" ? "identity_pair" : "all"), p.reference_ids);
       const references = choice.ids;
       const referenceViews = Object.fromEntries(references.map((id: string) => [id, labels.find((label: { asset_id: string }) => label.asset_id === id)?.view || "unlabeled"]));
       const jobSeed = p.seed ?? Math.floor(Math.random() * 2147483647);
@@ -224,7 +228,7 @@ export async function POST(request: Request) {
       const finalPayload = { ...p, loras, identity_details: identityDetails, reference_views: approved?.payload.reference_views ?? referenceViews, reference_missing: choice.missing, scene_name: approved?.payload.scene_name ?? (category ? category.name : ""),
         scene_prompt: approved?.payload.scene_prompt ?? scenePrompt,
         scene_asset_id: approved?.payload.scene_asset_id ?? scene,
-        references: approved?.payload.references ?? limitCharacterReferences(references, scene, p.reference_limit ?? (p.still_method === "replacement" ? 2 : 9)),
+        references: approved?.payload.references ?? limitCharacterReferences(references, scene, p.reference_limit ?? (p.still_method !== "original" ? 2 : 9)),
         previous_still_prompt: approved?.result?.prompts?.still,
         seed: jobSeed };
       if (p.compare_stills) {

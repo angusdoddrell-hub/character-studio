@@ -37,6 +37,7 @@ import {
   joinH3Segments,
 } from "./media.mjs";
 import { resolveH3Models } from "./h3-models.mjs";
+import { resolveH3ImageModels, swapPrompt, swapMegapixels, buildH3ImageSwapWorkflow, isH3ImageLora } from "./h3-image-swap.mjs";
 import {
   H3_PREVIEW_STEPS,
   h3StillSteps,
@@ -569,7 +570,9 @@ async function renderH3(job, dir, override, segment) {
     // The scene image supplies composition. Its saved motion prompt remains in
     // the video prompt; only an explicit shot direction changes the still.
     const replacementDirection = direction.still.trim();
-    const stillPrompt = replacement ? addLoraTriggers(replacementPrompt({ count: roles.filter(r => r === "identity").length, scene: Boolean(p.scene_asset_id), direction: replacementDirection, identity: p.identity_details }), p.comparison_prompt_loras || p.loras, "still") : addLoraTriggers(addIdentityDetails(addReferenceIdentity(retainScenePrompt(still.prompt + sceneDirection + continuityDirection, effectiveScene), roles, referenceViews, referenceTags), p.identity_details), p.comparison_prompt_loras || p.loras, "still");
+    const swap = p.still_method === "swap" && !p.continuity_asset_id;
+    if (swap && !p.scene_asset_id) throw Error("H3 Image swap needs a scene image. Choose a scene or another first-frame workflow.");
+    const stillPrompt = swap ? swapPrompt({ direction: replacementDirection, scene: effectiveScene }) : replacement ? addLoraTriggers(replacementPrompt({ count: roles.filter(r => r === "identity").length, scene: Boolean(p.scene_asset_id), direction: replacementDirection, identity: p.identity_details }), p.comparison_prompt_loras || p.loras, "still") : addLoraTriggers(addIdentityDetails(addReferenceIdentity(retainScenePrompt(still.prompt + sceneDirection + continuityDirection, effectiveScene), roles, referenceViews, referenceTags), p.identity_details), p.comparison_prompt_loras || p.loras, "still");
     prompts = { still: p.previous_still_prompt || stillPrompt, video: addLoraTriggers(addIdentityDetails(keepShotContinuous(addExpressionDirection(applySoundscape(retainScenePrompt(video.prompt, effectiveScene), p.audio_direction, `${effectiveScene}\n${p.brief || ""}`))), p.identity_details, "video"), p.loras, "video"), provider: "Scene and reference images" };
     if (!prompts.still?.trim() || !prompts.video?.trim()) throw Error("The pod did not return both H3 prompts.");
   }
@@ -585,6 +588,29 @@ async function renderH3(job, dir, override, segment) {
     const file = path.join(dir, "reference-" + index + ".png");
     await normalizeImage(mediaPath(asset.path), file);
     return pushToPod(comfy, file, "image");
+  };
+  // Library LoRAs reach the pod by direct Hugging Face download when possible, otherwise by upload.
+  const stagePodLoras = async (selected, still) => {
+    const staged = [];
+    for (const [index, lora] of selected.entries()) {
+      const asset = owned("assets", lora.asset_id, job.user_id);
+      const imported = get("jobs", { id: lora.asset_id, user_id: job.user_id, kind: "import", status: "complete" });
+      const source = get("lora_metadata", { id: lora.asset_id, user_id: job.user_id })?.source_url || imported?.payload?.url;
+      let direct = false;
+      try { direct = new URL(source).hostname.toLowerCase() === "huggingface.co"; } catch {}
+      const label = `${still ? "opening-frame" : "video"} LoRA ${index + 1}/${selected.length}: ${asset.name}`;
+      patch(job, { stage: `${direct ? "Downloading" : "Uploading"} ${label}` });
+      const file = mediaPath(asset.path);
+      await validateSafetensors(file);
+      const name = direct
+        ? await downloadLoraOnPod(comfy, file, source, (bytes, total) => {
+            const stage = `Downloading ${label} · ${Math.floor(bytes / total * 100)}%`;
+            if (job.stage !== stage) patch(job, { stage });
+          }, () => checkCancellation(job))
+        : await pushToPod(comfy, file, "lora");
+      staged.push({ name, strength: lora.weight });
+    }
+    return staged;
   };
   const frameId = p.first_frame_id || p.shot_frame_id || job.result?.frame_id || randomUUID();
   const graphFor = (params, signal) => api("/yi/api/studio-h3-graph", {
@@ -610,31 +636,35 @@ async function renderH3(job, dir, override, segment) {
     const still = phase === "still";
     const build = async () => {
       patch(job, { stage: still ? "Uploading opening-frame references" : "Uploading the first frame for video" });
+      const planVideoNodes = async () => {
+        // Building a graph does not queue a render. Count the video nodes before its input exists.
+        const planned = (p.loras || []).filter((lora) => lora.stage === "video" && lora.weight !== 0)
+          .map((lora, i) => ({ name: `planned-${i}.safetensors`, strength: lora.weight }));
+        const plan = await graphFor({ ...parameters("video"), init_image: "planned.png", loras: planned }, AbortSignal.timeout(3000)).catch(() => null);
+        if (plan) patch(job, { result: { ...job.result, planned_video_nodes: Object.keys(renderNodes(plan, "video")).length } });
+      };
+      if (still && p.still_method === "swap" && !p.continuity_asset_id) {
+        const identity = p.references.find((id) => id !== p.scene_asset_id && id !== p.continuity_asset_id);
+        if (!p.scene_asset_id || !identity) throw Error("H3 Image swap needs a scene image and a character reference.");
+        const imageModels = job.result?.image_models || resolveH3ImageModels(await nodeSchemas(["UNETLoader", "CLIPLoader", "VAELoader", "LoraLoaderModelOnly"]));
+        const scene = await stage(p.scene_asset_id, "scene", true);
+        const reference = await stage(identity, 0, true);
+        // Only library LoRAs named "[H3 Image] ..." are made for this model; Ref2VA adapters would corrupt it.
+        const stillLoras = (p.loras || []).filter((lora) => lora.stage === "still" && lora.weight !== 0);
+        const compatible = stillLoras.filter((lora) => isH3ImageLora(owned("assets", lora.asset_id, job.user_id).name));
+        const skipped = stillLoras.length - compatible.length;
+        const extra = await stagePodLoras(compatible, true);
+        patch(job, { result: { ...job.result, image_models: imageModels,
+          ...(skipped ? { swap_notice: `${skipped} first-frame LoRA${skipped === 1 ? " was" : "s were"} not applied: only LoRAs named "[H3 Image] ..." work with the H3 Image swap.` } : {}) } });
+        if (!p.still_only) await planVideoNodes();
+        return buildH3ImageSwapWorkflow({ models: imageModels, scene, reference, prompt: prompts.still, megapixels: swapMegapixels(p), seed: p.seed, loras: extra, output: `studio/${job.id}-swap` });
+      }
       const params = parameters(phase);
       const replacement = still && p.still_method === "replacement" && !p.continuity_asset_id;
       const characterRefs = replacement ? p.references.filter(id => id !== p.scene_asset_id) : p.references;
       if (still) params.ref_images = await Promise.all(characterRefs.map((id, index) => stage(id, index, replacement)));
       else params.init_image = await stage(frameId, 0);
-      params.loras = [];
-      const selectedLoras = (p.loras || []).filter((lora) => lora.stage === phase && lora.weight !== 0);
-      for (const [index, lora] of selectedLoras.entries()) {
-        const asset = owned("assets", lora.asset_id, job.user_id);
-        const imported = get("jobs", { id: lora.asset_id, user_id: job.user_id, kind: "import", status: "complete" });
-        const source = get("lora_metadata", { id: lora.asset_id, user_id: job.user_id })?.source_url || imported?.payload?.url;
-        let direct = false;
-        try { direct = new URL(source).hostname.toLowerCase() === "huggingface.co"; } catch {}
-        const label = `${still ? "opening-frame" : "video"} LoRA ${index + 1}/${selectedLoras.length}: ${asset.name}`;
-        patch(job, { stage: `${direct ? "Downloading" : "Uploading"} ${label}` });
-        const file = mediaPath(asset.path);
-        await validateSafetensors(file);
-        const name = direct
-          ? await downloadLoraOnPod(comfy, file, source, (bytes, total) => {
-              const stage = `Downloading ${label} · ${Math.floor(bytes / total * 100)}%`;
-              if (job.stage !== stage) patch(job, { stage });
-            }, () => checkCancellation(job))
-          : await pushToPod(comfy, file, "lora");
-        params.loras.push({ name, strength: lora.weight });
-      }
+      params.loras = await stagePodLoras((p.loras || []).filter((lora) => lora.stage === phase && lora.weight !== 0), still);
       let sceneImage;
       if (replacement) {
         if (!params.ref_images.length) throw Error("The replacement workflow needs a character reference image.");
@@ -650,13 +680,7 @@ async function renderH3(job, dir, override, segment) {
       }
       const graph = await graphFor(params);
       if (replacement) applyReplacementGraph(graph, { scene: sceneImage, width: params.width, height: params.height });
-      if (still && !p.still_only) {
-        // Building a graph does not queue a render. Count the video nodes before its input exists.
-        const loras = (p.loras || []).filter((lora) => lora.stage === "video" && lora.weight !== 0)
-          .map((lora, i) => ({ name: `planned-${i}.safetensors`, strength: lora.weight }));
-        const plan = await graphFor({ ...parameters("video"), init_image: "planned.png", loras }, AbortSignal.timeout(3000)).catch(() => null);
-        if (plan) patch(job, { result: { ...job.result, planned_video_nodes: Object.keys(renderNodes(plan, "video")).length } });
-      }
+      if (still && !p.still_only) await planVideoNodes();
       if (still && !replacement && h3StillSteps(p) === H3_PREVIEW_STEPS) {
         // The upstream graph clamps stills to 20 steps; keep standalone previews fast.
         optimizeH3PreviewGraph(graph);
@@ -907,7 +931,7 @@ async function advertise() {
   if (config.kinds.includes("h3") && !engines.includes("h3-cinema-v1")) engines.push("h3-cinema-v1");
   if (config.kinds.includes("h3")) engines.push("h3-lora-triggers-v1");
   if (config.kinds.includes("h3")) engines.push("h3-cinema-resolver-v1");
-  if (config.kinds.includes("h3")) engines.push("h3-quality-stills-v1");
+  if (config.kinds.includes("h3")) engines.push("h3-quality-stills-v1", "h3-image-swap-v1");
   if (config.kinds.includes("import")) engines.push("import-dns-fallback-v1");
   if (config.kinds.includes("enhance")) engines.push("seedvr2-v1");
   if (config.kinds.includes("image_edit")) engines.push("qwen-image-edit-v1");
