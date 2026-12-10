@@ -1,6 +1,7 @@
 import { spawn, execFile } from "node:child_process";
 import { parseEnv, promisify } from "node:util";
-import { mkdir, readFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { context, failure } from "@/lib/server";
@@ -72,6 +73,15 @@ export async function POST(request: Request) {
 
     const cwd = studioRoot;
     const pidPath = path.join(cwd, "data", "worker.pid");
+    // In Docker the coordinator is another container whose process cannot be seen from here. Ask it to exit; its restart policy starts it again with the saved settings.
+    if (existsSync("/.dockerenv")) {
+      const flag = path.join(cwd, "data", "worker.restart");
+      await writeFile(flag, new Date().toISOString());
+      for (let i = 0; i < 40 && existsSync(flag); i++) await delay(500);
+      if (existsSync(flag))
+        return Response.json({ error: "The coordinator did not respond. Make sure its container is running, or restart it with Docker." }, { status: 409 });
+      return Response.json({ ok: true, message: "Coordinator is restarting with the saved settings. Give it a few seconds." });
+    }
     let oldPid: number;
     try {
       oldPid = Number((await readFile(pidPath, "utf8")).trim());

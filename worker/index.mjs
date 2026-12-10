@@ -1,4 +1,4 @@
-import { createReadStream } from "node:fs";
+import { createReadStream, existsSync } from "node:fs";
 import {
   mkdir,
   rm,
@@ -1064,7 +1064,12 @@ while (!stopping) {
         : config.kinds,
     );
     if (job) await run(job);
-    else await sleep(3000);
+    else {
+      // The web app asks for a restart this way when both run in Docker; the container's restart policy brings the coordinator back.
+      const restartFlag = path.resolve("data", "worker.restart");
+      if (existsSync(restartFlag)) { await rm(restartFlag, { force: true }); console.log("Restart requested; exiting."); remove("worker_status", worker); process.exit(0); }
+      await sleep(3000);
+    }
   } catch (e) {
     console.error(e);
     await sleep(10000);
