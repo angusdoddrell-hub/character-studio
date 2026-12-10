@@ -11,13 +11,14 @@ const requestSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("save_loras"), categoryId: z.uuid(), settings: z.object({ loras: z.array(z.object({ asset_id: z.uuid(), stage: z.enum(["still", "video"]), weight: z.number().min(-2).max(2), bypassed: z.boolean().default(false) })).max(8), still_bypassed: z.boolean(), video_bypassed: z.boolean() }) }),
   z.object({ action: z.literal("add_image"), categoryId: z.uuid(), assetId: z.uuid() }),
   z.object({ action: z.literal("remove_image"), imageId: z.uuid() }),
+  z.object({ action: z.literal("set_location"), categoryId: z.uuid(), locationId: z.string().max(64) }),
 ]);
 
 export async function GET(request: Request) {
   try {
     const { db, user } = await context(request);
     return Response.json({
-      categories: db.query("scene_categories", { user_id: user.id }, { order: "created_at DESC" }).map((category: { id: string }) => ({ ...category, prompt: db.get("scene_prompts", { id: category.id, user_id: user.id })?.prompt || "", lora_settings: db.get("scene_loras", { id: category.id, user_id: user.id })?.settings ?? null })),
+      categories: db.query("scene_categories", { user_id: user.id }, { order: "created_at DESC" }).map((category: { id: string }) => ({ ...category, prompt: db.get("scene_prompts", { id: category.id, user_id: user.id })?.prompt || "", lora_settings: db.get("scene_loras", { id: category.id, user_id: user.id })?.settings ?? null, location_id: db.get("scene_locations", { id: category.id, user_id: user.id })?.location_id || "" })),
       images: db.query("scene_images", { user_id: user.id }, { order: "created_at DESC" }).map((item) => ({ ...item, trashed: Boolean(db.get("media_trash", { user_id: user.id, asset_id: item.asset_id })) })),
     });
   } catch (error) { return failure(error); }
@@ -36,7 +37,7 @@ export async function POST(request: Request) {
       else {
         database.exec("BEGIN IMMEDIATE");
         try {
-          for (const table of ["scene_images", "scene_prompts", "scene_loras"]) database.prepare(`DELETE FROM ${table} WHERE ${table === "scene_images" ? "category_id" : "id"}=? AND user_id=?`).run(body.categoryId, user.id);
+          for (const table of ["scene_images", "scene_prompts", "scene_loras", "scene_locations"]) database.prepare(`DELETE FROM ${table} WHERE ${table === "scene_images" ? "category_id" : "id"}=? AND user_id=?`).run(body.categoryId, user.id);
           database.prepare("DELETE FROM scene_categories WHERE id=? AND user_id=?").run(body.categoryId, user.id);
           database.exec("COMMIT");
         } catch (error) { database.exec("ROLLBACK"); throw error; }
@@ -58,6 +59,15 @@ export async function POST(request: Request) {
         seen.add(key);
       }
       db.insert("scene_loras", { id: body.categoryId, user_id: user.id, settings: body.settings }, true);
+      return Response.json({ ok: true });
+    }
+    if (body.action === "set_location") {
+      if (!db.get("scene_categories", { id: body.categoryId, user_id: user.id })) throw Error("Scene category unavailable");
+      if (!body.locationId) database.prepare("DELETE FROM scene_locations WHERE id=? AND user_id=?").run(body.categoryId, user.id);
+      else {
+        if (!db.get("location_categories", { id: body.locationId, user_id: user.id })) throw Error("Location unavailable");
+        db.insert("scene_locations", { id: body.categoryId, user_id: user.id, location_id: body.locationId }, true);
+      }
       return Response.json({ ok: true });
     }
     if (body.action === "add_image") {

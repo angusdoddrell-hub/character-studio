@@ -15,6 +15,7 @@ import SettingsPanel from "./settings-panel";
 import Library from "./library";
 import CharacterPosts from "./character-posts";
 import SceneStudio from "./scene-studio";
+import LocationStudio from "./location-studio";
 import PodModels from "./pod-models";
 import CharacterReferences from "./character-references";
 import CharacterMedia from "./character-media";
@@ -103,6 +104,7 @@ type Tab =
   | "Image generator"
   | "Motion library"
   | "Scene library"
+  | "Locations"
   | "LoRA library"
   | "Queue"
   | "AI prompts"
@@ -115,6 +117,7 @@ const primaryTabs: Tab[] = [
   "Enhance",
   "Image generator",
   "Scene library",
+  "Locations",
   "LoRA library",
   "Queue",
   "AI prompts",
@@ -136,6 +139,7 @@ const icons: Record<Tab, string> = {
   "Image generator": "✧",
   "Motion library": "▷",
   "Scene library": "▧",
+  Locations: "⌂",
   "LoRA library": "⌘",
   Queue: "◷",
   "AI prompts": "✳",
@@ -150,6 +154,7 @@ const sectionPaths: Record<Tab, string> = {
   "Image generator": "/?library=images",
   "Motion library": "/?library=motions",
   "Scene library": "/?library=scenes",
+  Locations: "/?library=locations",
   "LoRA library": "/?library=loras",
   Queue: "/?library=queue",
   "AI prompts": "/?library=prompts",
@@ -908,7 +913,9 @@ export default function Studio() {
                   : tab === "Library"
                     ? "Every finished video and image. Press Post to add one to its character's grid."
                   : tab === "Scene library"
-                      ? "Save a set of starting images for each location or look."
+                      ? "Save a set of starting images for each pose or look."
+                    : tab === "Locations"
+                      ? "Save places to use as backgrounds, with a description DeepSeek can read."
                     : tab === "Motion library"
                       ? "Explore motion clips and choose a performance for your character."
                       : tab === "LoRA library"
@@ -951,6 +958,7 @@ export default function Studio() {
           )}
           {tab === "Library" && session && <Library />}
           {tab === "Scene library" && session && <SceneStudio />}
+          {tab === "Locations" && session && <LocationStudio />}
           {tab === "Generation" && session && (
             <H3Studio
               key={session.user.id}

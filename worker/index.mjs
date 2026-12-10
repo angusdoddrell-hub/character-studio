@@ -575,7 +575,7 @@ async function renderH3(job, dir, override, segment) {
     const replacementDirection = p.cinema_shot ? (p.scene_asset_id ? "" : openingMoment(direction.still)) : direction.still.trim();
     const swap = p.still_method === "swap" && !p.continuity_asset_id;
     if (swap && !p.scene_asset_id && !replacementDirection && !p.setting) throw Error("Without a scene, describe the photo in the shot direction.");
-    const stillPrompt = swap ? (p.scene_asset_id ? swapPrompt({ direction: replacementDirection, scene: effectiveScene, outfit: p.outfit, makeup: p.makeup }) : generatePrompt({ direction: replacementDirection, outfit: p.outfit, makeup: p.makeup, setting: p.setting })) : replacement ? addLoraTriggers(replacementPrompt({ count: roles.filter(r => r === "identity").length, scene: Boolean(p.scene_asset_id), direction: replacementDirection, identity: p.identity_details }), p.comparison_prompt_loras || p.loras, "still") : addLoraTriggers(addIdentityDetails(addReferenceIdentity(retainScenePrompt(still.prompt + sceneDirection + continuityDirection, effectiveScene), roles, referenceViews, referenceTags), p.identity_details), p.comparison_prompt_loras || p.loras, "still");
+    const stillPrompt = swap ? (p.scene_asset_id ? swapPrompt({ direction: replacementDirection, scene: effectiveScene, outfit: p.outfit, makeup: p.makeup, background: Boolean(p.background_asset_id) }) : generatePrompt({ direction: replacementDirection, outfit: p.outfit, makeup: p.makeup, setting: p.setting, background: Boolean(p.background_asset_id) })) : replacement ? addLoraTriggers(replacementPrompt({ count: roles.filter(r => r === "identity").length, scene: Boolean(p.scene_asset_id), direction: replacementDirection, identity: p.identity_details }), p.comparison_prompt_loras || p.loras, "still") : addLoraTriggers(addIdentityDetails(addReferenceIdentity(retainScenePrompt(still.prompt + sceneDirection + continuityDirection, effectiveScene), roles, referenceViews, referenceTags), p.identity_details), p.comparison_prompt_loras || p.loras, "still");
     prompts = { still: p.previous_still_prompt || stillPrompt, video: addLoraTriggers(addIdentityDetails(keepShotContinuous(addExpressionDirection(applySoundscape(retainScenePrompt(video.prompt, effectiveScene), p.audio_direction, `${effectiveScene}\n${p.brief || ""}`))), p.identity_details, "video"), p.loras, "video"), provider: "Scene and reference images" };
     if (!prompts.still?.trim() || !prompts.video?.trim()) throw Error("The pod did not return both H3 prompts.");
   }
@@ -653,10 +653,11 @@ async function renderH3(job, dir, override, segment) {
         if (!p.scene_asset_id) {
           // No scene: write a new photo from the shot direction, with the character as <Picture 1>.
           const reference = await stage(identity, 0, true);
+          const background = p.background_asset_id ? await stage(p.background_asset_id, "background", true) : undefined;
           const extra = await stagePodLoras((p.loras || []).filter((lora) => lora.stage === "still" && lora.weight !== 0 && isH3ImageLora(owned("assets", lora.asset_id, job.user_id).name)), true);
           patch(job, { result: { ...job.result, image_models: imageModels } });
           if (!p.still_only) await planVideoNodes();
-          return buildH3ImageGenerateWorkflow({ models: imageModels, reference, prompt: prompts.still, ...generateSize(p), seed: p.seed, loras: extra, output: "studio/" + job.id + "-gen" });
+          return buildH3ImageGenerateWorkflow({ models: imageModels, reference, background, prompt: prompts.still, ...generateSize(p), seed: p.seed, loras: extra, output: "studio/" + job.id + "-gen" });
         }
         // Video is always 9:16 and centre-crops its first frame, so swap only the part that survives.
         const sceneAsset = owned("assets", p.scene_asset_id, job.user_id);
@@ -664,6 +665,7 @@ async function renderH3(job, dir, override, segment) {
         await cropToAspect(mediaPath(sceneAsset.path), cropped, 9, 16);
         const scene = await pushToPod(comfy, cropped, "image");
         const reference = await stage(identity, 0, true);
+        const background = p.background_asset_id ? await stage(p.background_asset_id, "background", true) : undefined;
         // Only library LoRAs named "[H3 Image] ..." are made for this model; Ref2VA adapters would corrupt it.
         const stillLoras = (p.loras || []).filter((lora) => lora.stage === "still" && lora.weight !== 0);
         const compatible = stillLoras.filter((lora) => isH3ImageLora(owned("assets", lora.asset_id, job.user_id).name));
@@ -672,7 +674,7 @@ async function renderH3(job, dir, override, segment) {
         patch(job, { result: { ...job.result, image_models: imageModels,
           ...(skipped ? { swap_notice: `${skipped} first-frame LoRA${skipped === 1 ? " was" : "s were"} not applied: only LoRAs named "[H3 Image] ..." work with the H3 Image swap.` } : {}) } });
         if (!p.still_only) await planVideoNodes();
-        return buildH3ImageSwapWorkflow({ models: imageModels, scene, reference, prompt: prompts.still, megapixels: swapMegapixels(p), seed: p.seed, loras: extra, output: `studio/${job.id}-swap` });
+        return buildH3ImageSwapWorkflow({ models: imageModels, scene, reference, background, prompt: prompts.still, megapixels: swapMegapixels(p), seed: p.seed, loras: extra, output: `studio/${job.id}-swap` });
       }
       const params = parameters(phase);
       const replacement = still && p.still_method === "replacement" && !p.continuity_asset_id;
@@ -760,7 +762,7 @@ async function renderCinema(job, dir) {
     const shot = shots[index];
     const brief = [shot.direction, shot.clothing ? `Her outfit stays the same throughout: ${shot.clothing}.` : ""].filter(Boolean).join(" ");
     return { ...p, brief, seconds: shot.seconds, still_method: "swap", scene_prompt: shot.scene_prompt, scene_asset_id: shot.scene_asset_id || undefined,
-      continuity_asset_id: undefined, cinema_shot: true, outfit: shot.clothing || "", makeup: shot.makeup || "", setting: shot.scene_asset_id ? "" : shot.location || "", references: shot.references, loras: shot.loras, cinema_override: undefined, auto_caption: false,
+      continuity_asset_id: undefined, cinema_shot: true, outfit: shot.clothing || "", makeup: shot.makeup || "", background_asset_id: shot.background_asset_id, setting: shot.scene_asset_id ? "" : (shot.location || shot.location_description || ""), references: shot.references, loras: shot.loras, cinema_override: undefined, auto_caption: false,
       audio_direction: shot.sound || p.audio_direction || "", seed: (p.seed + index) % 2147483647, ...extra };
   };
   const begin = (key) => {

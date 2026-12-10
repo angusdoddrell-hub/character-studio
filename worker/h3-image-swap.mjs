@@ -31,7 +31,7 @@ const REFLECTION = /\b(mirror|reflection|reflect)\b/i;
 
 // The scene's own outfit is kept unless the user's direction mentions clothing.
 // outfit and makeup get their own sections so the model treats them as instructions, not as part of the action.
-export function swapPrompt({ direction = "", scene = "", outfit = "", makeup = "" } = {}) {
+export function swapPrompt({ direction = "", scene = "", outfit = "", makeup = "", background = false } = {}) {
   const text = `${scene}\n${direction}`;
   return [
     "Replace the main person in <Picture 1> with the character from <Picture 2>.",
@@ -44,7 +44,9 @@ export function swapPrompt({ direction = "", scene = "", outfit = "", makeup = "
         ? "Follow the requested clothing change."
         : "Keep the clothing from <Picture 1>; do not copy the clothing from <Picture 2>.",
     makeup.trim() ? `Makeup: ${makeup.trim()}.` : "",
-    "Preserve the background and everyone else in the scene, and match the light in the source shot.",
+    background
+      ? "Background: replace the setting of <Picture 1> with the place shown in <Picture 3>. Keep the person exactly as placed, and light them to match that place."
+      : "Preserve the background and everyone else in the scene, and match the light in the source shot.",
     HAIR.test(direction)
       ? "Carry over the reference character's face and skin; follow the requested hair change."
       : "Carry over the reference character's face, hair colour, hairstyle and skin.",
@@ -60,7 +62,7 @@ export function swapMegapixels(shot) {
   return (shot.still_resolution ?? shot.quality) === "standard" ? 1 : 2;
 }
 
-export function buildH3ImageSwapWorkflow({ models, scene, reference, prompt, megapixels = 2, seed, steps = 6, loras = [], output }) {
+export function buildH3ImageSwapWorkflow({ models, scene, reference, background, prompt, megapixels = 2, seed, steps = 6, loras = [], output }) {
   if (!scene || !reference) throw new Error("H3 Image swap needs a scene image and a character reference.");
   const graph = {
     1: { class_type: "UNETLoader", inputs: { unet_name: models.unet, weight_dtype: "default" } },
@@ -77,6 +79,11 @@ export function buildH3ImageSwapWorkflow({ models, scene, reference, prompt, meg
     12: { class_type: "VAEDecode", inputs: { samples: ["11", 0], vae: ["3", 0] } },
     13: { class_type: "SaveImage", inputs: { filename_prefix: output, images: ["12", 0] } },
   };
+  // An optional background photo is a third picture: the place to put the swapped person in.
+  if (background) {
+    graph[14] = { class_type: "LoadImage", inputs: { image: background } };
+    graph[9].inputs["images.image_2"] = ["14", 0];
+  }
   // Optional extra H3 Image LoRAs chain after the swap adapter.
   let model = ["4", 0];
   loras.forEach((lora, index) => {
@@ -90,10 +97,10 @@ export function buildH3ImageSwapWorkflow({ models, scene, reference, prompt, meg
 
 // No scene image: generate a new photo from a written description with the character
 // reference as <Picture 1>. The swap LoRA is not used because there is nothing to swap into.
-export function generatePrompt({ direction = "", outfit = "", makeup = "", setting = "" } = {}) {
+export function generatePrompt({ direction = "", outfit = "", makeup = "", setting = "", background = false } = {}) {
   return [
     "A candid iPhone photo of the character in <Picture 1>.",
-    setting.trim() ? `Setting: ${setting.trim()}.` : "",
+    background ? `Setting: the place shown in <Picture 2>${setting.trim() ? ", " + setting.trim().replace(/[.\s]+$/, "") : ""}.` : setting.trim() ? `Setting: ${setting.trim()}.` : "",
     outfit.trim() ? `Outfit: wearing exactly this: ${outfit.trim()}; do not copy the clothing from <Picture 1>.` : "",
     makeup.trim() ? `Makeup: ${makeup.trim()}.` : "",
     direction.trim() ? `Action: ${direction.trim().replace(/[.\s]+$/, "")}.` : "",
@@ -107,7 +114,7 @@ export function generateSize(shot) {
   return (shot.still_resolution ?? shot.quality) === "standard" ? { width: 736, height: 1312 } : { width: 1088, height: 1920 };
 }
 
-export function buildH3ImageGenerateWorkflow({ models, reference, prompt, width, height, seed, steps = 6, loras = [], output }) {
+export function buildH3ImageGenerateWorkflow({ models, reference, background, prompt, width, height, seed, steps = 6, loras = [], output }) {
   if (!reference) throw new Error("H3 Image needs a character reference.");
   const graph = {
     1: { class_type: "UNETLoader", inputs: { unet_name: models.unet, weight_dtype: "default" } },
@@ -119,6 +126,10 @@ export function buildH3ImageGenerateWorkflow({ models, reference, prompt, width,
     12: { class_type: "VAEDecode", inputs: { samples: ["11", 0], vae: ["3", 0] } },
     13: { class_type: "SaveImage", inputs: { filename_prefix: output, images: ["12", 0] } },
   };
+  if (background) {
+    graph[14] = { class_type: "LoadImage", inputs: { image: background } };
+    graph[9].inputs["images.image_1"] = ["14", 0];
+  }
   let model = ["1", 0];
   loras.forEach((lora, index) => {
     const id = String(20 + index);

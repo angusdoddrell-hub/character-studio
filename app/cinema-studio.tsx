@@ -5,16 +5,17 @@ import { h3Resolutions } from "@/lib/h3-resolution.mjs";
 import styles from "./cinema-studio.module.css";
 
 type Character = { id: string; name: string; image?: string };
-type Scene = { id: string; name: string; prompt?: string };
-type Shot = { key: string; sceneId: string; location: string; clothing: string; makeup: string; direction: string; sound: string; seconds: number; frameId?: string; stale?: boolean; approved?: boolean; reason?: string };
+type Scene = { id: string; name: string; prompt?: string; location_id?: string };
+type Place = { id: string; name: string; prompt?: string };
+type Shot = { key: string; sceneId: string; locationId: string; location: string; clothing: string; makeup: string; direction: string; sound: string; seconds: number; frameId?: string; stale?: boolean; approved?: boolean; reason?: string };
 type Job = { id: string; status: string; stage?: string; error?: string | null; cancel_requested?: boolean; payload: { cinema?: { frames_only?: boolean; shots: unknown[] } }; result?: { long_scene?: { segments: { opening_frame_id: string; frame_done?: boolean; done?: boolean }[] }; swap_notice?: string } };
-type Draft = { characterId: string; shots: Shot[]; quality: keyof typeof h3Resolutions; pending: Record<string, string[]>; applied: string[]; studioLoras: boolean; idea: string; target: string; title: string; synopsis: string };
-type Planned = { sceneId: string; location: string; clothing: string; makeup?: string; direction: string; sound: string; seconds: number; reason?: string };
+type Draft = { characterId: string; shots: Shot[]; quality: keyof typeof h3Resolutions; pending: Record<string, string[]>; applied: string[]; studioLoras: boolean; filmLocation: string; idea: string; target: string; title: string; synopsis: string };
+type Planned = { sceneId: string; locationId?: string; location: string; clothing: string; makeup?: string; direction: string; sound: string; seconds: number; reason?: string };
 
 const maxShots = 12;
 const qualityNames: Record<string, string> = { standard: "Draft", low: "Low", medium: "Medium", good: "Good", high: "High", max: "Max" };
 let counter = 0;
-const newShot = (patch: Partial<Shot> = {}): Shot => ({ key: `s${Date.now().toString(36)}${counter++}`, sceneId: "", location: "", clothing: "", makeup: "", direction: "", sound: "", seconds: 10, ...patch });
+const newShot = (patch: Partial<Shot> = {}): Shot => ({ key: `s${Date.now().toString(36)}${counter++}`, sceneId: "", locationId: "", location: "", clothing: "", makeup: "", direction: "", sound: "", seconds: 10, ...patch });
 
 async function request(url: string, body?: object, method = body ? "POST" : "GET") {
   const response = await fetch(url, { method, headers: body ? { "Content-Type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined, cache: "no-store" });
@@ -49,6 +50,9 @@ export default function CinemaStudio({ userId, characters, initialCharacterId }:
   const asked = useRef(new Set<string>());
   const [scale, setScale] = useState(24);
   const [sceneImages, setSceneImages] = useState<Record<string, string>>({});
+  const [places, setPlaces] = useState<Place[]>([]);
+  const [placeImages, setPlaceImages] = useState<Record<string, string>>({});
+  const [filmLocation, setFilmLocation] = useState("");
   const [drag, setDrag] = useState<{ key: string; dx: number; target: number; from: number } | null>(null);
   const blockRefs = useRef(new Map<string, HTMLDivElement>());
   const dragRef = useRef<{ key: string; startX: number; moved: boolean; from: number; target: number } | null>(null);
@@ -64,6 +68,7 @@ export default function CinemaStudio({ userId, characters, initialCharacterId }:
         if (saved.pending) setPending(saved.pending);
         if (saved.applied) setApplied(saved.applied);
         if (typeof saved.studioLoras === "boolean") setStudioLoras(saved.studioLoras);
+        if (typeof saved.filmLocation === "string") setFilmLocation(saved.filmLocation);
         if (typeof saved.idea === "string") setIdea(saved.idea);
         if (typeof saved.target === "string") setTarget(saved.target);
         if (typeof saved.title === "string") setTitle(saved.title);
@@ -75,9 +80,15 @@ export default function CinemaStudio({ userId, characters, initialCharacterId }:
   }, [draftKey]);
   useEffect(() => {
     if (!loaded) return;
-    try { localStorage.setItem(draftKey, JSON.stringify({ characterId, shots, quality, pending, applied: applied.slice(-40), studioLoras, idea, target, title, synopsis } satisfies Draft)); } catch { /* storage may be full */ }
-  }, [loaded, draftKey, characterId, shots, quality, pending, applied, studioLoras, idea, target, title, synopsis]);
+    try { localStorage.setItem(draftKey, JSON.stringify({ characterId, shots, quality, pending, applied: applied.slice(-40), studioLoras, filmLocation, idea, target, title, synopsis } satisfies Draft)); } catch { /* storage may be full */ }
+  }, [loaded, draftKey, characterId, shots, quality, pending, applied, studioLoras, filmLocation, idea, target, title, synopsis]);
 
+  useEffect(() => { void request("/api/location-library").then((data) => {
+    setPlaces(data.categories);
+    const first: Record<string, string> = {};
+    for (const image of (data.images || []) as { category_id: string; asset_id: string; trashed?: boolean }[]) if (!image.trashed && !first[image.category_id]) first[image.category_id] = image.asset_id;
+    setPlaceImages(first);
+  }).catch(() => undefined); }, []);
   useEffect(() => { void request("/api/scene-library").then((data) => {
     setScenes(data.categories);
     const first: Record<string, string> = {};
@@ -112,7 +123,7 @@ export default function CinemaStudio({ userId, characters, initialCharacterId }:
   }, [jobs, pending, applied]);
 
   const filmJob = jobs.find((job) => !job.payload.cinema?.frames_only && job.status === "complete");
-  const wanted = useMemo(() => [...shots.map((shot) => shot.frameId), ...shots.map((shot) => shot.sceneId ? sceneImages[shot.sceneId] : undefined), filmJob?.id].filter((id): id is string => Boolean(id)), [shots, sceneImages, filmJob?.id]);
+  const wanted = useMemo(() => [...shots.map((shot) => shot.frameId), ...shots.map((shot) => shot.sceneId ? sceneImages[shot.sceneId] : undefined), ...Object.values(placeImages), filmJob?.id].filter((id): id is string => Boolean(id)), [shots, sceneImages, placeImages, filmJob?.id]);
   useEffect(() => {
     const missing = wanted.filter((id) => !urls[id] && !asked.current.has(id));
     if (!missing.length) return;
@@ -123,7 +134,10 @@ export default function CinemaStudio({ userId, characters, initialCharacterId }:
   const character = characters.find((c) => c.id === characterId);
   const active = jobs.find((job) => job.status === "queued" || job.status === "running");
   const total = shots.reduce((sum, shot) => sum + shot.seconds, 0);
-  const incomplete = shots.findIndex((shot) => !shot.sceneId && !shot.location.trim() && !shot.direction.trim());
+  // Which place a shot is set in: its own choice, then the whole film's, then its scene's default. "none" switches the background off.
+  const placeOf = (shot: Shot) => shot.locationId === "none" ? "" : shot.locationId || filmLocation || scenes.find((scene) => scene.id === shot.sceneId)?.location_id || "";
+  const placeName = (id: string) => places.find((item) => item.id === id)?.name || "";
+  const incomplete = shots.findIndex((shot) => !shot.sceneId && !placeOf(shot) && !shot.location.trim() && !shot.direction.trim());
   const ready = shots.filter((shot) => shot.frameId && !shot.stale).length;
   const disabled = busy || Boolean(active) || !character || Boolean(planning);
   const selectedShot = shots[Math.min(selected, shots.length - 1)];
@@ -150,7 +164,7 @@ export default function CinemaStudio({ userId, characters, initialCharacterId }:
     return undefined;
   };
   const blockWidth = (seconds: number) => Math.max(76, seconds * scale);
-  const previewUrl = selectedShot ? urls[selectedShot.frameId || ""] || urls[(selectedShot.sceneId && sceneImages[selectedShot.sceneId]) || ""] || "" : "";
+  const previewUrl = selectedShot ? urls[selectedShot.frameId || ""] || urls[(selectedShot.sceneId && sceneImages[selectedShot.sceneId]) || ""] || urls[placeImages[placeOf(selectedShot)] || ""] || "" : "";
   function duplicate(index: number) {
     setShots((items) => { const copy = newShot({ ...items[index], frameId: undefined, stale: false, approved: false, reason: undefined }); return [...items.slice(0, index + 1), copy, ...items.slice(index + 1)]; });
     setSelected(index + 1);
@@ -207,7 +221,7 @@ export default function CinemaStudio({ userId, characters, initialCharacterId }:
   }
   const resizeUp = () => { resizeRef.current = null; };
   const wire = (shot: Shot, withFrame: boolean) => ({
-    scene_id: shot.sceneId, location: shot.location, clothing: shot.clothing, makeup: shot.makeup, direction: shot.direction, sound: shot.sound, seconds: shot.seconds,
+    scene_id: shot.sceneId, location: shot.location, clothing: shot.clothing, makeup: shot.makeup, direction: shot.direction, sound: shot.sound, seconds: shot.seconds, location_id: shot.locationId === "none" ? "none" : shot.locationId || filmLocation,
     ...(withFrame && shot.frameId && !shot.stale ? { first_frame_id: shot.frameId } : {}),
   });
   async function queue(framesFor: Shot[] | null) {
@@ -225,13 +239,13 @@ export default function CinemaStudio({ userId, characters, initialCharacterId }:
     if (!active) return;
     try { await request("/api/jobs", { id: active.id }, "PATCH"); } catch (e) { setError((e as Error).message); }
   }
-  const toShots = (planned: Planned[]) => planned.map((item) => newShot({ ...item, makeup: item.makeup || "" }));
-  const current = (): Planned[] => shots.map((shot) => ({ sceneId: shot.sceneId, location: shot.location, clothing: shot.clothing, makeup: shot.makeup, direction: shot.direction, sound: shot.sound, seconds: shot.seconds }));
+  const toShots = (planned: Planned[]) => planned.map((item) => newShot({ ...item, locationId: item.locationId || "", makeup: item.makeup || "" }));
+  const current = (): Planned[] => shots.map((shot) => ({ sceneId: shot.sceneId, locationId: shot.locationId, location: shot.location, clothing: shot.clothing, makeup: shot.makeup, direction: shot.direction, sound: shot.sound, seconds: shot.seconds }));
   async function direct(mode: "plan" | "revise") {
     if (mode === "plan" && shots.some((shot) => shot.frameId) && !window.confirm("Planning again replaces the current shots and their opening frames. Continue?")) return;
     setPlanning(mode); setError("");
     try {
-      const result = await request("/api/cinema-plan", { characterId, idea, mode, note: mode === "revise" ? note : undefined, targetSeconds: target ? Number(target) : undefined, current: mode === "revise" ? current() : undefined });
+      const result = await request("/api/cinema-plan", { characterId, idea, mode, note: mode === "revise" ? note : undefined, targetSeconds: target ? Number(target) : undefined, filmLocationId: filmLocation || undefined, current: mode === "revise" ? current() : undefined });
       setShots(toShots(result.shots)); setTitle(result.title); setSynopsis(result.synopsis); setSelected(0); setNote("");
     } catch (e) { setError((e as Error).message); } finally { setPlanning(""); }
   }
@@ -266,6 +280,10 @@ export default function CinemaStudio({ userId, characters, initialCharacterId }:
         <label>Length<select value={target} disabled={disabled} onChange={(event) => setTarget(event.target.value)}>
           <option value="">Let the director decide</option><option value="30">About 30 seconds</option><option value="60">About 1 minute</option><option value="90">About 90 seconds</option><option value="120">About 2 minutes</option><option value="150">About 2½ minutes</option><option value="180">About 3 minutes (the maximum)</option>
         </select></label>
+        <label>Location for the whole film (optional)<select value={filmLocation} disabled={disabled} onChange={(event) => { setFilmLocation(event.target.value); setShots((items) => items.map((shot) => shot.frameId ? { ...shot, stale: true, approved: false } : shot)); }}>
+          <option value="">None: the director describes each place</option>
+          {places.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+        </select></label>
         <button type="button" disabled={disabled || idea.trim().length < 3} onClick={() => void direct("plan")}>{planning === "plan" ? "The director is planning…" : title ? "Plan again" : "Plan my film"}</button>
       </div>
       {title && <details className={styles.treatment} open><summary>{title}</summary><p>{synopsis}</p></details>}
@@ -290,7 +308,8 @@ export default function CinemaStudio({ userId, characters, initialCharacterId }:
           const time = shots.slice(0, index).reduce((sum, item) => sum + item.seconds, 0);
           const sceneThumb = shot.sceneId ? urls[sceneImages[shot.sceneId] || ""] : "";
           const frame = shot.frameId ? urls[shot.frameId] : "";
-          const picture = frame || sceneThumb;
+          const spot = placeOf(shot);
+          const picture = frame || sceneThumb || urls[placeImages[spot] || ""] || "";
           const state = shot.frameId ? (shot.stale ? "stale" : shot.approved ? "approved" : "ready") : "empty";
           const dragging = drag?.key === shot.key;
           return <div role="listitem" key={shot.key} ref={(element) => { if (element) blockRefs.current.set(shot.key, element); else blockRefs.current.delete(shot.key); }}
@@ -302,6 +321,7 @@ export default function CinemaStudio({ userId, characters, initialCharacterId }:
             <span className={styles.badge}>{index + 1} · {Math.floor(time / 60)}:{String(time % 60).padStart(2, "0")}</span>
             <span className={styles.length}>{shot.seconds}s</span>
             <span className={styles.label}>{shot.sceneId ? scenes.find((s) => s.id === shot.sceneId)?.name || "Scene" : place(shot) || "Custom scene"}</span>
+            {spot ? <span className={styles.spot} title={`Background: ${placeName(spot)}`}>⌂ {placeName(spot)}</span> : null}
             {shot.frameId ? <span className={styles.chip} data-state={state}>{shot.stale ? "Outdated" : shot.approved ? "✓ Approved" : frame ? "Frame" : ""}</span> : null}
             <span className={styles.tools} data-nodrag>
               {shot.frameId && !shot.stale && <button type="button" title={shot.approved ? "Remove approval" : "Approve this frame"} aria-label="Approve frame" aria-pressed={shot.approved} disabled={disabled} onClick={() => edit(shot.key, { approved: !shot.approved })}>✓</button>}
@@ -335,7 +355,12 @@ export default function CinemaStudio({ userId, characters, initialCharacterId }:
         </select></label>
         <label>Length · {selectedShot.seconds} seconds<input type="range" min={2} max={15} step={1} value={selectedShot.seconds} disabled={disabled} onChange={(event) => edit(selectedShot.key, { seconds: Number(event.target.value) })} /></label>
       </div>
-      {!selectedShot.sceneId && <label>Location<input maxLength={500} value={selectedShot.location} disabled={disabled} onChange={(event) => edit(selectedShot.key, { location: event.target.value }, true)} placeholder="A rainy street at dusk, wet pavement and shop lights" /></label>}
+      <label>Background (optional)<select value={selectedShot.locationId} disabled={disabled} onChange={(event) => edit(selectedShot.key, { locationId: event.target.value }, true)}>
+        <option value="">{placeOf(selectedShot) && !selectedShot.locationId ? `Automatic: ${placeName(placeOf(selectedShot))}` : "Automatic: none, the scene or the text below decides"}</option>
+        <option value="none">No background photo</option>
+        {places.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+      </select></label>
+      {(!selectedShot.sceneId || placeOf(selectedShot)) && <label>{placeOf(selectedShot) ? "Which part of the place" : "Location"}<input maxLength={500} value={selectedShot.location} disabled={disabled} onChange={(event) => edit(selectedShot.key, { location: event.target.value }, true)} placeholder="A rainy street at dusk, wet pavement and shop lights" /></label>}
       <label>Outfit<input maxLength={500} value={selectedShot.clothing} disabled={disabled} onChange={(event) => edit(selectedShot.key, { clothing: event.target.value }, true)} placeholder="Cream knit jumper, blue jeans" /></label>
       <label>Makeup<input maxLength={300} value={selectedShot.makeup} disabled={disabled} onChange={(event) => edit(selectedShot.key, { makeup: event.target.value }, true)} placeholder="Natural, glossy lips" /></label>
       <label>What happens<textarea rows={3} maxLength={800} value={selectedShot.direction} disabled={disabled} onChange={(event) => edit(selectedShot.key, { direction: event.target.value })} placeholder="She looks up from her phone and laughs, then glances out of the window." /></label>

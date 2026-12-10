@@ -49,7 +49,7 @@ const schema = z.discriminatedUnion("kind", [
           scene_id: z.union([z.uuid(), z.literal("")]).default(""), location: z.string().trim().max(500).default(""),
           direction: z.string().trim().max(800).default(""), makeup: z.string().trim().max(300).default(""), sound: z.string().trim().max(400).default(""),
           seconds: z.number().int().min(2).max(15), clothing: z.string().trim().max(500).default(""),
-          first_frame_id: z.uuid().optional(),
+          first_frame_id: z.uuid().optional(), location_id: z.string().max(64).default(""),
         })).min(1).max(12),
         frames_only: z.boolean().default(false),
         indices: z.array(z.number().int().min(0).max(11)).max(12).optional(),

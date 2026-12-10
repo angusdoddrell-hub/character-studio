@@ -45,6 +45,10 @@ All frames are rendered before any video, so each model loads once. Shots longer
 
 **Studio LoRAs** (LoRA library tab) are defaults applied to every opening frame and video, such as a realism LoRA. A LoRA saved on a scene, or chosen for a shot, overrides the default weight for the same file and stage. Each job allows eight LoRAs in total. Opening-frame LoRAs only reach the swap when their name starts with [H3 Image].
 
+## Locations
+
+The **Locations** tab holds places you want to reuse as backgrounds (her flat, a café). Each has a few photos and a description, and **Write from the photo** has DeepSeek describe it. Locations are always optional. A background photo can be set three ways, most specific first: per shot (the *Background* select in the shot editor), for the whole film (*Location for the whole film* beside the idea), or as a scene's *Default location* in the Scene library. With none set, DeepSeek describes the place for each shot as before. The photo is sent to H3 Image as an extra picture (the third for scene swaps, the second for new photos), and changing a background marks affected frames as outdated. Photos of one location rotate across shots so the angle varies. The H3 behaviour with a third picture has not been tried on a real pod yet.
+
 ## Cinema and reference enhancement
 
 Use **Characters** to label reference images as front, back, portrait, side or three-quarter, and mark a preferred image for each view. Generation and Cinema offer front/back, four-view and all-reference presets; you can also select individual images. When a view is missing, the studio falls back to the original character image and shows a warning. H3's reference limit still applies.
