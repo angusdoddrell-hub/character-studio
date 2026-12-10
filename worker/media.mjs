@@ -421,3 +421,13 @@ export async function cropToAspect(source, destination, widthRatio, heightRatio)
   await exec("ffmpeg", ["-y", "-v", "error", "-protocol_whitelist", "file,pipe", "-i", source, "-frames:v", "1",
     "-vf", `crop=w='min(iw,ih*${widthRatio}/${heightRatio})':h='min(ih,iw*${heightRatio}/${widthRatio})'`, destination], { timeout: 60000 });
 }
+
+// Optional "phone finish": soften slightly (as a phone's processing does), pull back contrast and
+// saturation a touch, and add fine sensor grain. Output is the same size as the input.
+export async function phoneFinish(source, destination) {
+  await validateReferenceImage(source);
+  const filter = "[0:v]split[a][b];[a]scale=iw*0.55:ih*0.55:flags=area[s];[s][b]scale2ref=flags=bicubic[up][ref];[ref]nullsink;"
+    + "[up]eq=contrast=0.94:saturation=0.9:gamma=1.03,noise=alls=6:allf=t+u,unsharp=3:3:0.4[out]";
+  await exec("ffmpeg", ["-y", "-v", "error", "-protocol_whitelist", "file,pipe", "-i", source, "-frames:v", "1",
+    "-filter_complex", filter, "-map", "[out]", destination], { timeout: 60000 });
+}

@@ -36,6 +36,7 @@ import {
   lastFrame,
   joinH3Segments,
   cropToAspect,
+  phoneFinish,
 } from "./media.mjs";
 import { resolveH3Models } from "./h3-models.mjs";
 import { resolveH3ImageModels, swapPrompt, swapMegapixels, buildH3ImageSwapWorkflow, isH3ImageLora, generatePrompt, generateSize, buildH3ImageGenerateWorkflow } from "./h3-image-swap.mjs";
@@ -708,7 +709,12 @@ async function renderH3(job, dir, override, segment) {
       still ? models.ref : models.video, [], phase);
     if (still) {
       patch(job, { stage: "Saving the opening frame" });
-      await storeAsset(job, raw, "image", character.name + " opening frame", frameId);
+      let saved = raw;
+      if (p.phone_finish && p.still_method === "swap" && !p.continuity_asset_id) {
+        saved = path.join(dir, "still-phone.png");
+        await phoneFinish(raw, saved);
+      }
+      await storeAsset(job, saved, "image", character.name + " opening frame", frameId);
       patch(job, { prompt_id: null, result: { ...job.result, frame_id: job.result?.frame_id || frameId, ...(p.shot_frame_id ? { current_shot_frame_id: frameId } : {}), submission_started: false } });
     } else {
       const output = path.join(dir, "h3.mp4");

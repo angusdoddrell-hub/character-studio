@@ -44,6 +44,7 @@ type Shot = {
   first_frame_id?: string;
   still_quality?: "fast" | "full";
   still_method?: "swap" | "replacement" | "original";
+  phone_finish?: boolean;
   comparison?: { group: string; variant: "clean" | "selected" };
   loras: { stage: string; asset_id: string; weight: number }[];
 };
@@ -181,6 +182,7 @@ export default function H3Studio({ initialCharacterId, characters, loras, userId
   const [brief, setBrief] = useState("");
   const [audioDirection, setAudioDirection] = useState("");
   const [suggestingChange, setSuggestingChange] = useState(false);
+  const [phoneFinish, setPhoneFinish] = useState(true);
   const [lastChange, setLastChange] = useState("");
   const [quality, setQuality] = useState<Resolution>("high");
   const [stillResolution, setStillResolution] = useState<Resolution | "match">("match");
@@ -345,6 +347,7 @@ export default function H3Studio({ initialCharacterId, characters, loras, userId
       reference_limit: referenceLimit, reference_mode: referenceMode, reference_ids: validManual.length ? validManual : undefined, seed: seed === "" ? undefined : Number(seed),
       still_only: action === "still" || action === "compare", still_quality: action === "compare" ? "full" : stillQuality,
       still_method: cinema ? "original" : stillMethod,
+      phone_finish: !cinema && stillMethod === "swap" && phoneFinish,
       use_identity_details: useIdentityDetails,
       compare_stills: action === "compare", first_frame_id: !cinema && action === "auto" && firstFrameId ? firstFrameId : undefined,
       auto_caption: captionOutput,
@@ -550,6 +553,7 @@ export default function H3Studio({ initialCharacterId, characters, loras, userId
           <label>Maximum character images<select value={referenceLimit} onChange={(event) => setReferenceLimit(Number(event.target.value) as 1 | 2 | 9)}><option value={1}>1 image</option><option value={2}>2 images</option><option value={9}>Up to 9 images</option></select></label>
           <label>Seed (optional)<input type="number" min={0} max={2147483646} step={1} value={seed} onChange={(event) => setSeed(event.target.value)} placeholder="Random" /></label>
           {!cinema && <label>First-frame workflow<select value={stillMethod} onChange={(event) => setStillMethod(event.target.value as "swap" | "replacement" | "original")}><option value="swap">H3 Image character swap · recommended</option><option value="replacement">Character replacement · experimental</option><option value="original">Original Ref2VA</option></select></label>}
+          {!cinema && stillMethod === "swap" && <label><input type="checkbox" checked={phoneFinish} onChange={(event) => setPhoneFinish(event.target.checked)} /> Phone finish (soft focus, light grain, muted colour) on the first frame</label>}
           {!cinema && stillMethod === "original" && <label>First-frame quality<select value={stillQuality} onChange={(event) => setStillQuality(event.target.value as "fast" | "full")}><option value="full">Full · 20 steps</option><option value="fast">Fast draft · 8 steps</option></select></label>}
           </div>
           {refChoice.missing.length > 0 && <small>Missing views: {refChoice.missing.join(", ")}. The original reference will be used as a fallback.</small>}

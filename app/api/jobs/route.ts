@@ -34,6 +34,7 @@ const schema = z.discriminatedUnion("kind", [
       still_only: z.boolean().default(false),
       still_quality: z.enum(["fast", "full"]).optional(),
       still_method: z.enum(["swap", "replacement", "original"]).default("replacement"),
+      phone_finish: z.boolean().default(false),
       compare_stills: z.boolean().default(false),
       use_identity_details: z.boolean().default(false),
       auto_caption: z.boolean().default(false),
