@@ -85,10 +85,12 @@ async function api(endpoint, init = {}) {
     headers: { ...(remote ? podHeaders() : {}), ...init.headers },
     signal: init.signal ?? AbortSignal.timeout(30000),
   });
-  if (!res.ok)
-    throw Error(
-      `ComfyUI ${endpoint.split("?")[0]} returned HTTP ${res.status}`,
-    );
+  if (!res.ok) {
+    // ComfyUI explains a rejected workflow in the body; keep a short, readable part of it.
+    let detail = "";
+    if (endpoint.startsWith("/prompt")) try { const body = await res.json(); detail = Object.values(body.node_errors || {}).flatMap((node) => (node.errors || []).map((e) => `${node.class_type}: ${e.message} (${e.details || ""})`)).join("; ") || body.error?.message || ""; } catch { /* no readable body */ }
+    throw Error(`ComfyUI ${endpoint.split("?")[0]} returned HTTP ${res.status}${detail ? ": " + detail.slice(0, 300) : ""}`);
+  }
   return res.json();
 }
 // The global ComfyUI registry evaluates unrelated custom-node schemas, including optional plugins.
@@ -656,7 +658,8 @@ async function renderH3(job, dir, override, segment) {
       if (still && p.still_method === "swap" && !p.continuity_asset_id) {
         const identity = p.references.find((id) => id !== p.scene_asset_id && id !== p.continuity_asset_id);
         if (!identity) throw Error("H3 Image needs a character reference.");
-        const imageModels = job.result?.image_models || resolveH3ImageModels(await nodeSchemas(["UNETLoader", "CLIPLoader", "VAELoader", "LoraLoaderModelOnly"]), { swap: Boolean(p.scene_asset_id) });
+        // Models cached from an earlier frame of this film may have been resolved without the swap LoRA (a new-photo shot), so resolve again when a swap needs it.
+        const imageModels = (job.result?.image_models && (!p.scene_asset_id || job.result.image_models.lora)) ? job.result.image_models : resolveH3ImageModels(await nodeSchemas(["UNETLoader", "CLIPLoader", "VAELoader", "LoraLoaderModelOnly"]), { swap: Boolean(p.scene_asset_id) });
         if (!p.scene_asset_id) {
           // No scene: write a new photo from the shot direction, with the character as <Picture 1>.
           const reference = await stage(identity, 0, true);
