@@ -43,7 +43,7 @@ test("a single rewritten shot is read from a shot key or bare", () => {
 
 test("the planner input lists scenes, limits and the requested change", () => {
   const input = planInput({ idea: "a day", character: { name: "Lila", bio: "b", appearance: "a", clothing: "c" }, scenes: [{ id: "s", name: "Walking", prompt: "Subject  walking" }], targetSeconds: 60, current: [], note: "more rain", index: 2 });
-  assert.equal(input.saved_scenes[0].description, "Subject walking");
+  assert.equal(input.saved_scenes[0].note, "Subject walking");
   assert.equal(input.limits.target_total_seconds, 60);
   assert.equal(input.change_requested, "more rain");
   assert.equal(input.rewrite_only_shot_number, 3);

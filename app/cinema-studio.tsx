@@ -6,15 +6,15 @@ import styles from "./cinema-studio.module.css";
 
 type Character = { id: string; name: string; image?: string };
 type Scene = { id: string; name: string; prompt?: string };
-type Shot = { key: string; sceneId: string; location: string; clothing: string; direction: string; sound: string; seconds: number; frameId?: string; stale?: boolean; approved?: boolean; reason?: string };
+type Shot = { key: string; sceneId: string; location: string; clothing: string; makeup: string; direction: string; sound: string; seconds: number; frameId?: string; stale?: boolean; approved?: boolean; reason?: string };
 type Job = { id: string; status: string; stage?: string; error?: string | null; cancel_requested?: boolean; payload: { cinema?: { frames_only?: boolean; shots: unknown[] } }; result?: { long_scene?: { segments: { opening_frame_id: string; frame_done?: boolean; done?: boolean }[] }; swap_notice?: string } };
 type Draft = { characterId: string; shots: Shot[]; quality: keyof typeof h3Resolutions; pending: Record<string, string[]>; applied: string[]; studioLoras: boolean; idea: string; target: string; title: string; synopsis: string };
-type Planned = { sceneId: string; location: string; clothing: string; direction: string; sound: string; seconds: number; reason?: string };
+type Planned = { sceneId: string; location: string; clothing: string; makeup?: string; direction: string; sound: string; seconds: number; reason?: string };
 
 const maxShots = 12;
 const qualityNames: Record<string, string> = { standard: "Draft", low: "Low", medium: "Medium", good: "Good", high: "High", max: "Max" };
 let counter = 0;
-const newShot = (patch: Partial<Shot> = {}): Shot => ({ key: `s${Date.now().toString(36)}${counter++}`, sceneId: "", location: "", clothing: "", direction: "", sound: "", seconds: 10, ...patch });
+const newShot = (patch: Partial<Shot> = {}): Shot => ({ key: `s${Date.now().toString(36)}${counter++}`, sceneId: "", location: "", clothing: "", makeup: "", direction: "", sound: "", seconds: 10, ...patch });
 
 async function request(url: string, body?: object, method = body ? "POST" : "GET") {
   const response = await fetch(url, { method, headers: body ? { "Content-Type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined, cache: "no-store" });
@@ -192,7 +192,7 @@ export default function CinemaStudio({ userId, characters, initialCharacterId }:
   }
   const resizeUp = () => { resizeRef.current = null; };
   const wire = (shot: Shot, withFrame: boolean) => ({
-    scene_id: shot.sceneId, location: shot.location, clothing: shot.clothing, direction: shot.direction, sound: shot.sound, seconds: shot.seconds,
+    scene_id: shot.sceneId, location: shot.location, clothing: shot.clothing, makeup: shot.makeup, direction: shot.direction, sound: shot.sound, seconds: shot.seconds,
     ...(withFrame && shot.frameId && !shot.stale ? { first_frame_id: shot.frameId } : {}),
   });
   async function queue(framesFor: Shot[] | null) {
@@ -210,8 +210,8 @@ export default function CinemaStudio({ userId, characters, initialCharacterId }:
     if (!active) return;
     try { await request("/api/jobs", { id: active.id }, "PATCH"); } catch (e) { setError((e as Error).message); }
   }
-  const toShots = (planned: Planned[]) => planned.map((item) => newShot({ ...item }));
-  const current = (): Planned[] => shots.map((shot) => ({ sceneId: shot.sceneId, location: shot.location, clothing: shot.clothing, direction: shot.direction, sound: shot.sound, seconds: shot.seconds }));
+  const toShots = (planned: Planned[]) => planned.map((item) => newShot({ ...item, makeup: item.makeup || "" }));
+  const current = (): Planned[] => shots.map((shot) => ({ sceneId: shot.sceneId, location: shot.location, clothing: shot.clothing, makeup: shot.makeup, direction: shot.direction, sound: shot.sound, seconds: shot.seconds }));
   async function direct(mode: "plan" | "revise") {
     if (mode === "plan" && shots.some((shot) => shot.frameId) && !window.confirm("Planning again replaces the current shots and their opening frames. Continue?")) return;
     setPlanning(mode); setError("");
@@ -249,7 +249,7 @@ export default function CinemaStudio({ userId, characters, initialCharacterId }:
       <textarea rows={3} maxLength={1500} value={idea} disabled={disabled} onChange={(event) => setIdea(event.target.value)} placeholder="A day in the life of the character, from sunrise to sunset. It rains at some point." />
       <div className={styles.directorRow}>
         <label>Length<select value={target} disabled={disabled} onChange={(event) => setTarget(event.target.value)}>
-          <option value="">Let the director decide</option><option value="30">About 30 seconds</option><option value="60">About 1 minute</option><option value="90">About 90 seconds</option><option value="120">About 2 minutes</option>
+          <option value="">Let the director decide</option><option value="30">About 30 seconds</option><option value="60">About 1 minute</option><option value="90">About 90 seconds</option><option value="120">About 2 minutes</option><option value="150">About 2½ minutes</option><option value="180">About 3 minutes (the maximum)</option>
         </select></label>
         <button type="button" disabled={disabled || idea.trim().length < 3} onClick={() => void direct("plan")}>{planning === "plan" ? "The director is planning…" : title ? "Plan again" : "Plan my film"}</button>
       </div>
@@ -322,6 +322,7 @@ export default function CinemaStudio({ userId, characters, initialCharacterId }:
       </div>
       {!selectedShot.sceneId && <label>Location<input maxLength={500} value={selectedShot.location} disabled={disabled} onChange={(event) => edit(selectedShot.key, { location: event.target.value }, true)} placeholder="A rainy street at dusk, wet pavement and shop lights" /></label>}
       <label>Outfit<input maxLength={500} value={selectedShot.clothing} disabled={disabled} onChange={(event) => edit(selectedShot.key, { clothing: event.target.value }, true)} placeholder="Cream knit jumper, blue jeans" /></label>
+      <label>Makeup<input maxLength={300} value={selectedShot.makeup} disabled={disabled} onChange={(event) => edit(selectedShot.key, { makeup: event.target.value }, true)} placeholder="Natural, glossy lips" /></label>
       <label>What happens<textarea rows={3} maxLength={800} value={selectedShot.direction} disabled={disabled} onChange={(event) => edit(selectedShot.key, { direction: event.target.value })} placeholder="She looks up from her phone and laughs, then glances out of the window." /></label>
       <details className={styles.advanced}><summary>Advanced</summary>
         <label>Sound<input maxLength={400} value={selectedShot.sound} disabled={disabled} onChange={(event) => edit(selectedShot.key, { sound: event.target.value })} placeholder="Cafe chatter and a coffee machine hiss" /></label>

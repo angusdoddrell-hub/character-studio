@@ -91,7 +91,7 @@ test("expression and hairstyle requests relax only the matching keep-clause", ()
 });
 
 test("without a scene the character reference is the only image and no swap LoRA is used", () => {
-  assert.match(generatePrompt({ direction: "on a sofa" }), /character in <Picture 1>: on a sofa/);
+  assert.match(generatePrompt({ direction: "on a sofa" }), /Action: on a sofa./);
   assert.deepEqual(generateSize({ quality: "high" }), { width: 1088, height: 1920 });
   const graph = buildH3ImageGenerateWorkflow({ models: { unet: "u", clip: "c", vae: "v" }, reference: "r.png", prompt: "p", width: 1088, height: 1920, seed: 1, output: "o" });
   assert.deepEqual(graph[11].inputs.model, ["1", 0]);
@@ -108,4 +108,12 @@ test("quality steps are ascending, 9:16 and 32-aligned, and only Draft uses a 1 
     if (index) assert.ok(width > sizes[index - 1].width);
   });
   for (const key of Object.keys(h3Resolutions)) assert.equal(swapMegapixels({ quality: key }), key === "standard" ? 1 : 2);
+});
+
+test("outfit and makeup get their own prompt sections", () => {
+  const swap = swapPrompt({ direction: "waves", outfit: "red dress", makeup: "red lip" });
+  assert.match(swap, /Outfit: dress the person in exactly this: red dress/);
+  assert.match(swap, /Makeup: red lip\./);
+  const made = generatePrompt({ direction: "waves", outfit: "red dress", makeup: "red lip", setting: "a kitchen" });
+  assert.match(made, /Setting: a kitchen\..*Outfit: wearing exactly this: red dress.*Makeup: red lip\..*Action: waves\./);
 });

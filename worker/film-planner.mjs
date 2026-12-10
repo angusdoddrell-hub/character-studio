@@ -1,7 +1,7 @@
 import { deepseekPromptText } from "./qwen.mjs";
 import { normalizePlan, normalizeSingle } from "../lib/film-plan.mjs";
 
-const SHOT_SHAPE = { source: "scene or custom", scene_id: "id from saved_scenes, or empty for custom", location: "custom shots only: the place and what is visible", time_of_day: "sunrise", weather: "overcast", camera: "front-camera selfie", outfit: "complete outfit", action: "observable action in order", sound: "ambience and non-verbal sounds", seconds: 10, why: "one short sentence" };
+const SHOT_SHAPE = { source: "scene or custom", scene_id: "id from saved_scenes, or empty for custom", location: "custom shots only: the place and what is visible", time_of_day: "sunrise", weather: "overcast", camera: "front-camera selfie", outfit: "complete outfit", makeup: "short makeup phrase or empty", action: "observable action in order", sound: "ambience and non-verbal sounds", seconds: 10, why: "one short sentence" };
 const PLAN_SHAPE = { title: "Short title", synopsis: "The expanded story, a short paragraph or two", shots: [SHOT_SHAPE] };
 
 // Asks DeepSeek for a whole plan, or one rewritten shot. Plans are long structured output, so sampling stays at DeepSeek's default 1.0: 1.3 made the tail of long plans incoherent.
@@ -37,16 +37,26 @@ async function ask(userId, input, single, problem) {
 }
 
 // Retries once, telling the model what was wrong, because a single bad shot should not waste the whole call.
-export async function requestFilmPlan({ userId, input, sceneIds, single = false }) {
+// A plan that misses its length target by more than a quarter is sent back once; the closer attempt wins.
+export async function requestFilmPlan({ userId, input, sceneIds, single = false, targetSeconds }) {
   let problem = "";
+  let best = null;
+  const miss = (plan) => Math.abs(plan.shots.reduce((sum, shot) => sum + shot.seconds, 0) - targetSeconds);
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const raw = await ask(userId, input, single, problem);
-      return single ? normalizeSingle(raw, sceneIds) : normalizePlan(raw, sceneIds);
+      if (single) return normalizeSingle(raw, sceneIds);
+      const plan = normalizePlan(raw, sceneIds);
+      if (!targetSeconds) return plan;
+      if (!best || miss(plan) < miss(best)) best = plan;
+      const total = plan.shots.reduce((sum, shot) => sum + shot.seconds, 0);
+      if (miss(plan) <= targetSeconds * 0.25) return plan;
+      problem = `the plan totals ${total} seconds but the target is ${targetSeconds}; ${total < targetSeconds ? "add shots or lengthen them" : "remove shots or shorten them"} (at most 12 shots of 15 seconds)`;
     } catch (error) {
       problem = error instanceof Error ? error.message : "invalid json";
       if (/API_KEY|HTTP 4\d\d|cut off/.test(problem)) throw error;
     }
   }
+  if (best) return best;
   throw Error(`The planner could not produce a usable plan (${problem}). Try again or simplify the idea.`);
 }

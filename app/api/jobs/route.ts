@@ -47,7 +47,7 @@ const schema = z.discriminatedUnion("kind", [
       cinema: z.object({
         shots: z.array(z.object({
           scene_id: z.union([z.uuid(), z.literal("")]).default(""), location: z.string().trim().max(500).default(""),
-          direction: z.string().trim().max(800).default(""), sound: z.string().trim().max(400).default(""),
+          direction: z.string().trim().max(800).default(""), makeup: z.string().trim().max(300).default(""), sound: z.string().trim().max(400).default(""),
           seconds: z.number().int().min(2).max(15), clothing: z.string().trim().max(500).default(""),
           first_frame_id: z.uuid().optional(),
         })).min(1).max(12),

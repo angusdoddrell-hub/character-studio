@@ -30,16 +30,20 @@ const HAIR = /\b(ponytail|pigtails?|bun|braids?|plaits?|fringe|bangs|curly|curls
 const REFLECTION = /\b(mirror|reflection|reflect)\b/i;
 
 // The scene's own outfit is kept unless the user's direction mentions clothing.
-export function swapPrompt({ direction = "", scene = "" } = {}) {
+// outfit and makeup get their own sections so the model treats them as instructions, not as part of the action.
+export function swapPrompt({ direction = "", scene = "", outfit = "", makeup = "" } = {}) {
   const text = `${scene}\n${direction}`;
   return [
     "Replace the main person in <Picture 1> with the character from <Picture 2>.",
     EXPRESSION.test(direction)
       ? "Keep their position, pose and body placement. Change the face to match the requested expression and gaze."
       : "Keep their position, pose, body placement, expression and gaze direction.",
-    CLOTHING.test(direction)
-      ? "Follow the requested clothing change."
-      : "Keep the clothing from <Picture 1>; do not copy the clothing from <Picture 2>.",
+    outfit.trim()
+      ? `Outfit: dress the person in exactly this: ${outfit.trim()}. Fully replace the clothing in <Picture 1>; none of the original outfit remains, and do not copy the clothing from <Picture 2>.`
+      : CLOTHING.test(direction)
+        ? "Follow the requested clothing change."
+        : "Keep the clothing from <Picture 1>; do not copy the clothing from <Picture 2>.",
+    makeup.trim() ? `Makeup: ${makeup.trim()}.` : "",
     "Preserve the background and everyone else in the scene, and match the light in the source shot.",
     HAIR.test(direction)
       ? "Carry over the reference character's face and skin; follow the requested hair change."
@@ -86,12 +90,16 @@ export function buildH3ImageSwapWorkflow({ models, scene, reference, prompt, meg
 
 // No scene image: generate a new photo from a written description with the character
 // reference as <Picture 1>. The swap LoRA is not used because there is nothing to swap into.
-export function generatePrompt({ direction = "" } = {}) {
+export function generatePrompt({ direction = "", outfit = "", makeup = "", setting = "" } = {}) {
   return [
-    `A candid iPhone photo of the character in <Picture 1>: ${direction.trim()}`,
+    "A candid iPhone photo of the character in <Picture 1>.",
+    setting.trim() ? `Setting: ${setting.trim()}.` : "",
+    outfit.trim() ? `Outfit: wearing exactly this: ${outfit.trim()}; do not copy the clothing from <Picture 1>.` : "",
+    makeup.trim() ? `Makeup: ${makeup.trim()}.` : "",
+    direction.trim() ? `Action: ${direction.trim().replace(/[.\s]+$/, "")}.` : "",
     "Keep their face, freckles, hair colour, hairstyle and skin exactly the same as in <Picture 1>.",
     "Natural phone-photo look with slight grain and ordinary lighting, not cinematic.",
-  ].join(" ");
+  ].filter(Boolean).join(" ");
 }
 
 // Sizes are 9:16 and multiples of 32, matching the video stage.

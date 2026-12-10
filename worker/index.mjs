@@ -573,8 +573,8 @@ async function renderH3(job, dir, override, segment) {
     // the video prompt; only an explicit shot direction changes the still.
     const replacementDirection = direction.still.trim();
     const swap = p.still_method === "swap" && !p.continuity_asset_id;
-    if (swap && !p.scene_asset_id && !replacementDirection) throw Error("Without a scene, describe the photo in the shot direction.");
-    const stillPrompt = swap ? (p.scene_asset_id ? swapPrompt({ direction: replacementDirection, scene: effectiveScene }) : generatePrompt({ direction: replacementDirection })) : replacement ? addLoraTriggers(replacementPrompt({ count: roles.filter(r => r === "identity").length, scene: Boolean(p.scene_asset_id), direction: replacementDirection, identity: p.identity_details }), p.comparison_prompt_loras || p.loras, "still") : addLoraTriggers(addIdentityDetails(addReferenceIdentity(retainScenePrompt(still.prompt + sceneDirection + continuityDirection, effectiveScene), roles, referenceViews, referenceTags), p.identity_details), p.comparison_prompt_loras || p.loras, "still");
+    if (swap && !p.scene_asset_id && !replacementDirection && !p.setting) throw Error("Without a scene, describe the photo in the shot direction.");
+    const stillPrompt = swap ? (p.scene_asset_id ? swapPrompt({ direction: replacementDirection, scene: effectiveScene, outfit: p.outfit, makeup: p.makeup }) : generatePrompt({ direction: replacementDirection, outfit: p.outfit, makeup: p.makeup, setting: p.setting })) : replacement ? addLoraTriggers(replacementPrompt({ count: roles.filter(r => r === "identity").length, scene: Boolean(p.scene_asset_id), direction: replacementDirection, identity: p.identity_details }), p.comparison_prompt_loras || p.loras, "still") : addLoraTriggers(addIdentityDetails(addReferenceIdentity(retainScenePrompt(still.prompt + sceneDirection + continuityDirection, effectiveScene), roles, referenceViews, referenceTags), p.identity_details), p.comparison_prompt_loras || p.loras, "still");
     prompts = { still: p.previous_still_prompt || stillPrompt, video: addLoraTriggers(addIdentityDetails(keepShotContinuous(addExpressionDirection(applySoundscape(retainScenePrompt(video.prompt, effectiveScene), p.audio_direction, `${effectiveScene}\n${p.brief || ""}`))), p.identity_details, "video"), p.loras, "video"), provider: "Scene and reference images" };
     if (!prompts.still?.trim() || !prompts.video?.trim()) throw Error("The pod did not return both H3 prompts.");
   }
@@ -757,9 +757,9 @@ async function renderCinema(job, dir) {
   }
   const shotPayload = (index, extra) => {
     const shot = shots[index];
-    const brief = [shot.scene_asset_id ? "" : (shot.location ? `Setting: ${shot.location}.` : ""), shot.clothing ? `Wearing ${shot.clothing}.` : "", shot.direction].filter(Boolean).join(" ");
+    const brief = [shot.direction, shot.clothing ? `Her outfit stays the same throughout: ${shot.clothing}.` : ""].filter(Boolean).join(" ");
     return { ...p, brief, seconds: shot.seconds, still_method: "swap", scene_prompt: shot.scene_prompt, scene_asset_id: shot.scene_asset_id || undefined,
-      continuity_asset_id: undefined, references: shot.references, loras: shot.loras, cinema_override: undefined, auto_caption: false,
+      continuity_asset_id: undefined, outfit: shot.clothing || "", makeup: shot.makeup || "", setting: shot.scene_asset_id ? "" : shot.location || "", references: shot.references, loras: shot.loras, cinema_override: undefined, auto_caption: false,
       audio_direction: shot.sound || p.audio_direction || "", seed: (p.seed + index) % 2147483647, ...extra };
   };
   const begin = (key) => {
