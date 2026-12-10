@@ -95,15 +95,17 @@ export default function CinemaStudio({ userId, characters, initialCharacterId }:
     return () => { active = false; clearTimeout(timer); };
   }, []);
 
-  // Frames from finished frame jobs land on their shots.
+  // Frames from finished jobs, including frames made on the way to a film, land on their shots.
   useEffect(() => {
     for (const job of jobs) {
-      if (job.status !== "complete" || !job.payload.cinema?.frames_only || applied.includes(job.id) || !pending[job.id]) continue;
+      if (job.status !== "complete" || !job.payload.cinema || applied.includes(job.id) || !pending[job.id]) continue;
       const keys = pending[job.id];
       const segments = job.result?.long_scene?.segments || [];
       setShots((items) => items.map((shot) => {
         const k = keys.indexOf(shot.key);
-        return k >= 0 && segments[k]?.opening_frame_id ? { ...shot, frameId: segments[k].opening_frame_id, stale: false, approved: false } : shot;
+        const id = segments[k]?.opening_frame_id;
+        if (k < 0 || !id || shot.frameId === id) return shot;
+        return { ...shot, frameId: id, stale: false, approved: false };
       }));
       setApplied((items) => [...items, job.id]);
     }
@@ -215,7 +217,7 @@ export default function CinemaStudio({ userId, characters, initialCharacterId }:
       const frames = framesFor !== null;
       const list = frames ? framesFor : shots;
       const job = await request("/api/jobs", { kind: "h3", payload: { ...base, cinema: { frames_only: frames, shots: list.map((shot) => wire(shot, !frames)) } } });
-      if (frames) setPending((current) => ({ ...current, [job.id]: list.map((shot) => shot.key) }));
+      setPending((current) => ({ ...current, [job.id]: list.map((shot) => shot.key) }));
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
   const needFrames = shots.filter((shot) => !shot.frameId || shot.stale);
@@ -279,7 +281,7 @@ export default function CinemaStudio({ userId, characters, initialCharacterId }:
         <div><strong>Storyboard</strong><span> · {shots.length} shots · {Math.floor(total / 60)}:{String(total % 60).padStart(2, "0")} · {ready} of {shots.length} frames ready</span></div>
         <div className={styles.toolbarRight}>
           <label className={styles.zoom}>Zoom<input type="range" min={12} max={48} step={2} value={scale} onChange={(event) => setScale(Number(event.target.value))} /></label>
-          <button type="button" className="secondary" disabled={disabled || incomplete >= 0 || !needFrames.length} onClick={() => void queue(needFrames)}>{needFrames.length === shots.length ? "Make frames" : `Make ${needFrames.length} ${needFrames.length === 1 ? "frame" : "frames"}`}</button>
+          {needFrames.length > 0 && <button type="button" className="secondary" disabled={disabled || incomplete >= 0} onClick={() => void queue(needFrames)}>{needFrames.length === shots.length ? "Make frames" : `Make ${needFrames.length} ${needFrames.length === 1 ? "frame" : "frames"}`}</button>}
           <button type="button" disabled={disabled || incomplete >= 0 || shots.length < 2} onClick={() => void queue(null)}>{ready === shots.length ? "Render film" : "Make frames and render"}</button>
         </div>
       </div>

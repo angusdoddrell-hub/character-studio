@@ -191,3 +191,7 @@ For imagined extensions on an existing studio pod, download the installer from *
 In **Edit profile**, use **Details to preserve in videos** for a few visible anchors such as thin round silver glasses. The default replacement prompt follows template motion and lighting. These notes supplement the reference image. Keep the optional style guidance blank for the most natural match.
 
 [Wan Animate inference](https://github.com/Wan-Video/Wan2.2/blob/main/wan/animate.py) · [ComfyUI Wan 2.2 workflows](https://docs.comfy.org/tutorials/video/wan/wan2_2)
+
+## Dry-running Cinema without a pod
+
+`tools/fake-pod.mjs` is a tiny stand-in for the RunPod ComfyUI server. Point a worker at it (`COMFY_URL=http://127.0.0.1:8189`, `COMFY_REMOTE=true`, any `COMFYUI_PASSWORD`) and it accepts workflows, records them to `prompts.jsonl`, and returns synthetic frames and clips. This exercises planning, frame review, rendering, joining and the Library without a GPU, and shows exactly which prompts, LoRAs and sizes a render would send. Use a copy of `data/` so test jobs stay out of your real Library.

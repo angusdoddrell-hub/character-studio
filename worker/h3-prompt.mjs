@@ -80,6 +80,18 @@ export function retainScenePrompt(prompt, scenePrompt = "") {
   if (normalize(prompt).includes(normalize(scene))) return prompt;
   return `${prompt.trim()}\n\nScene direction: ${scene}`;
 }
+// Saved scene prompts are written for short clips ("5-second video", "0-2 seconds: ..."). Stretch their timing to the shot's real length.
+export function fitSceneTiming(prompt = "", seconds = 10) {
+  const range = /(\d+)\s*[–-]\s*(\d+)(\s*seconds?)/gi;
+  const ends = [...prompt.matchAll(range)].map((match) => Number(match[2]));
+  const last = Math.max(0, ...ends);
+  let text = prompt.replace(/\b\d+(\s*|-)second\b/gi, (_all, join) => `${seconds}${join}second`);
+  if (last > 0 && last < seconds) {
+    const scale = seconds / last;
+    text = text.replace(range, (_all, from, to, unit) => `${Math.round(Number(from) * scale)}–${Math.round(Number(to) * scale)}${unit}`);
+  }
+  return text;
+}
 // Picture numbering follows the actual upload order; roles and views are separate.
 const referenceViewHints = {
   portrait: "portrait view; use the visible facial and hair details",

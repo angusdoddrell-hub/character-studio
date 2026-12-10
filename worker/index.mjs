@@ -39,7 +39,7 @@ import {
   phoneFinish,
 } from "./media.mjs";
 import { resolveH3Models } from "./h3-models.mjs";
-import { resolveH3ImageModels, swapPrompt, swapMegapixels, buildH3ImageSwapWorkflow, isH3ImageLora, generatePrompt, generateSize, buildH3ImageGenerateWorkflow } from "./h3-image-swap.mjs";
+import { resolveH3ImageModels, swapPrompt, swapMegapixels, buildH3ImageSwapWorkflow, isH3ImageLora, generatePrompt, openingMoment, generateSize, buildH3ImageGenerateWorkflow } from "./h3-image-swap.mjs";
 import {
   H3_PREVIEW_STEPS,
   h3StillSteps,
@@ -50,7 +50,7 @@ import { promisify } from "node:util";
 import { deepseek, Profile, CinemaPrompts } from "./deepseek.mjs";
 import { writeQwen, qwenModel, deepseekPromptText } from "./qwen.mjs";
 import { writeCaption } from "./captions.mjs";
-import { assembleH3Directions, retainScenePrompt, splitShotDirection, addExpressionDirection, applySoundscape, addLoraTriggers, keepShotContinuous, addIdentityDetails, addReferenceIdentity } from "./h3-prompt.mjs";
+import { assembleH3Directions, fitSceneTiming, retainScenePrompt, splitShotDirection, addExpressionDirection, applySoundscape, addLoraTriggers, keepShotContinuous, addIdentityDetails, addReferenceIdentity } from "./h3-prompt.mjs";
 import { h3Resolution } from "../lib/h3-resolution.mjs";
 import { cinemaReferences } from "../lib/cinema.mjs";
 import { seedVrWorkflow } from "./seedvr-workflow.mjs";
@@ -537,7 +537,7 @@ async function renderH3(job, dir, override, segment) {
     const referenceViews = p.references.map((id, index) => roles[index] === "identity" ? (p.reference_views?.[id] || "unlabeled") : "unlabeled");
     const referenceTags = roles.map((role) => role === "scene" ? "the scene reference image" : role === "continuity" ? "the previous shot continuity reference" : character.name);
     let direction = splitShotDirection(p.brief);
-    let effectiveScene = p.scene_prompt || "";
+    let effectiveScene = p.cinema_shot ? fitSceneTiming(p.scene_prompt || "", p.seconds) : (p.scene_prompt || "");
     if (p.cinema_override && (p.cinema_override.special || p.cinema_override.clothing)) {
       let resolved = job.result?.cinema_resolved;
       if (!resolved) {
@@ -571,7 +571,8 @@ async function renderH3(job, dir, override, segment) {
     const replacement = p.still_method === "replacement" && !p.continuity_asset_id;
     // The scene image supplies composition. Its saved motion prompt remains in
     // the video prompt; only an explicit shot direction changes the still.
-    const replacementDirection = direction.still.trim();
+    // A cinema shot's action describes the whole clip, so its frame keeps the scene's own pose and uses only the first moment of a custom shot.
+    const replacementDirection = p.cinema_shot ? (p.scene_asset_id ? "" : openingMoment(direction.still)) : direction.still.trim();
     const swap = p.still_method === "swap" && !p.continuity_asset_id;
     if (swap && !p.scene_asset_id && !replacementDirection && !p.setting) throw Error("Without a scene, describe the photo in the shot direction.");
     const stillPrompt = swap ? (p.scene_asset_id ? swapPrompt({ direction: replacementDirection, scene: effectiveScene, outfit: p.outfit, makeup: p.makeup }) : generatePrompt({ direction: replacementDirection, outfit: p.outfit, makeup: p.makeup, setting: p.setting })) : replacement ? addLoraTriggers(replacementPrompt({ count: roles.filter(r => r === "identity").length, scene: Boolean(p.scene_asset_id), direction: replacementDirection, identity: p.identity_details }), p.comparison_prompt_loras || p.loras, "still") : addLoraTriggers(addIdentityDetails(addReferenceIdentity(retainScenePrompt(still.prompt + sceneDirection + continuityDirection, effectiveScene), roles, referenceViews, referenceTags), p.identity_details), p.comparison_prompt_loras || p.loras, "still");
@@ -759,7 +760,7 @@ async function renderCinema(job, dir) {
     const shot = shots[index];
     const brief = [shot.direction, shot.clothing ? `Her outfit stays the same throughout: ${shot.clothing}.` : ""].filter(Boolean).join(" ");
     return { ...p, brief, seconds: shot.seconds, still_method: "swap", scene_prompt: shot.scene_prompt, scene_asset_id: shot.scene_asset_id || undefined,
-      continuity_asset_id: undefined, outfit: shot.clothing || "", makeup: shot.makeup || "", setting: shot.scene_asset_id ? "" : shot.location || "", references: shot.references, loras: shot.loras, cinema_override: undefined, auto_caption: false,
+      continuity_asset_id: undefined, cinema_shot: true, outfit: shot.clothing || "", makeup: shot.makeup || "", setting: shot.scene_asset_id ? "" : shot.location || "", references: shot.references, loras: shot.loras, cinema_override: undefined, auto_caption: false,
       audio_direction: shot.sound || p.audio_direction || "", seed: (p.seed + index) % 2147483647, ...extra };
   };
   const begin = (key) => {

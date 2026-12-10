@@ -128,3 +128,12 @@ export function buildH3ImageGenerateWorkflow({ models, reference, prompt, width,
   graph[11] = { class_type: "KSampler", inputs: { seed, steps, cfg: 1, sampler_name: "euler", scheduler: "simple", denoise: 1, model, positive: ["9", 0], negative: ["10", 0], latent_image: ["9", 1] } };
   return graph;
 }
+
+// The opening frame of a cinema shot only needs the first moment of the action, phrased as a photo rather than a ten-second video.
+export function openingMoment(direction = "") {
+  const match = /^Camera:\s*([^.]+)\.\s*([\s\S]*)$/.exec(String(direction).trim());
+  const camera = match ? match[1].trim() : "";
+  const rest = (match ? match[2] : String(direction)).trim();
+  const first = rest.split(/(?:, then |; then | then |\. )/)[0].trim().replace(/[.\s]+$/, "");
+  return [camera ? "Shot as a " + camera + "." : "", first ? first.charAt(0).toUpperCase() + first.slice(1) + "." : ""].filter(Boolean).join(" ");
+}

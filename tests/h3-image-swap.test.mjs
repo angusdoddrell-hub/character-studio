@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resolveH3ImageModels, swapPrompt, swapMegapixels, buildH3ImageSwapWorkflow } from "../worker/h3-image-swap.mjs";
+import { openingMoment, resolveH3ImageModels, swapPrompt, swapMegapixels, buildH3ImageSwapWorkflow } from "../worker/h3-image-swap.mjs";
 
 const info = {
   UNETLoader: { input: { required: { unet_name: [["minimax_h3_ref2va_pruned_int8_convrot.safetensors", "minimax_h3_image_pruned_int8_convrot.safetensors"]] } } },
@@ -116,4 +116,10 @@ test("outfit and makeup get their own prompt sections", () => {
   assert.match(swap, /Makeup: red lip\./);
   const made = generatePrompt({ direction: "waves", outfit: "red dress", makeup: "red lip", setting: "a kitchen" });
   assert.match(made, /Setting: a kitchen\..*Outfit: wearing exactly this: red dress.*Makeup: red lip\..*Action: waves\./);
+});
+
+test("a cinema opening frame keeps only the first moment of the action", () => {
+  assert.equal(openingMoment("Camera: front-camera selfie. She holds the phone up, blinks, then smiles and waves."), "Shot as a front-camera selfie. She holds the phone up, blinks.");
+  assert.equal(openingMoment("She walks away from the camera."), "She walks away from the camera.");
+  assert.equal(openingMoment(""), "");
 });
