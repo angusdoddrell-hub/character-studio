@@ -2,7 +2,7 @@
 import { builtinAdapters } from "@/lib/workflow-catalog.mjs";
 import LengthPicker from "./length-picker";
 import PromptField from "./prompt-field";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { localUpload, mediaLinks, downloadAsset } from "@/lib/media-client";
 import { copyText } from "@/lib/clipboard";
 import ConnectionChecks from "./connection-checks";
@@ -111,13 +111,14 @@ type Tab =
   | "Queue"
   | "AI prompts"
   | "Connections";
+// Ordered by what you do: make things, find and manage what you have, then check on the system.
 const primaryTabs: Tab[] = [
   "Characters",
-  "Library",
   "Generation",
   "Cinema",
   "Enhance",
   "Image generator",
+  "Library",
   "Scene library",
   "Locations",
   "LoRA library",
@@ -125,6 +126,27 @@ const primaryTabs: Tab[] = [
   "AI prompts",
   "Connections",
 ];
+// A small heading is shown above the first tab of each group in the sidebar.
+const navHeadings: Partial<Record<Tab, string>> = {
+  Characters: "Create",
+  Library: "Library",
+  Queue: "System",
+};
+const tabHints: Record<Tab, string> = {
+  Characters: "Your characters and their reference photos",
+  Library: "Everything you have made or uploaded",
+  Generation: "Make a first frame and a video of one character",
+  Cinema: "Join several shots into one film",
+  Enhance: "Clean up and upscale a reference image",
+  "Image generator": "Write captions for images and videos",
+  "Motion library": "Motion clips to copy a performance from",
+  "Scene library": "Saved scene prompts and starting images",
+  Locations: "Reusable places to use as backgrounds",
+  "LoRA library": "Look and style add-ons for renders",
+  Queue: "Jobs that are waiting or running",
+  "AI prompts": "The prompts the studio has sent to AI services",
+  Connections: "GPU pod, API keys and account",
+};
 const shortTabLabels: Partial<Record<Tab, string>> = {
   "Image generator": "Captions",
   "Scene library": "Scenes",
@@ -296,6 +318,50 @@ export default function Studio() {
   const profileJob = jobs.find((job) => job.id === profileJobId);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  // Reminder to stop a paid pod that is connected but has had nothing to do for a while.
+  // It can only remind: stopping a pod needs your RunPod account.
+  const lastActive = useRef(Date.now());
+  const [podIdleMinutes, setPodIdleMinutes] = useState(0);
+  useEffect(() => {
+    if (jobs.some((job) => job.status === "queued" || job.status === "running")) lastActive.current = Date.now();
+  }, [jobs]);
+  useEffect(() => {
+    if (!session) return;
+    const timer = setInterval(async () => {
+      try {
+        const response = await fetch("/api/connections", { cache: "no-store" });
+        if (!response.ok) return;
+        const { checks } = await response.json();
+        const gpu = checks.find((check: { name: string; ok: boolean }) => check.name === "GPU worker");
+        const idle = Math.floor((Date.now() - lastActive.current) / 60000);
+        setPodIdleMinutes(gpu?.ok && idle >= 10 ? idle : 0);
+      } catch {}
+    }, 60000);
+    return () => clearInterval(timer);
+  }, [session]);
+  const [nsfw, setNsfw] = useState(false);
+  // What each LoRA file says it was trained for, to flag ones set to the wrong stage.
+  const [loraAudit, setLoraAudit] = useState<Record<string, { stored: "image" | "video"; detected: "image" | "video" | "unknown"; evidence: string; mismatch: boolean; captions?: { count: number; samples: string[] } }>>({});
+  const loadLoraAudit = useCallback(async () => {
+    try {
+      const response = await fetch("/api/loras/audit", { cache: "no-store" });
+      if (!response.ok) return;
+      const data = await response.json();
+      setLoraAudit(Object.fromEntries(data.items.map((item: { id: string }) => [item.id, item])));
+    } catch {}
+  }, []);
+  useEffect(() => {
+    if (session && tab === "LoRA library") void loadLoraAudit();
+  }, [session, tab, loadLoraAudit]);
+  useEffect(() => {
+    setNsfw(/(?:^|;\s*)studio_mature=1(?:;|$)/.test(document.cookie));
+  }, []);
+  function toggleNsfw(on: boolean) {
+    // Display preference only: the scene list API reads this cookie.
+    document.cookie = `studio_mature=${on ? 1 : 0}; Path=/; Max-Age=31536000; SameSite=Lax`;
+    setNsfw(on);
+    window.dispatchEvent(new Event("studio-media-changed"));
+  }
   const [progress, setProgress] = useState<number | null>(null);
   const [search, setSearch] = useState("");
   const [detail, setDetail] = useState<Generation | null>(null);
@@ -342,8 +408,12 @@ export default function Studio() {
   const cachedUrls = useRef(
     new Map<string, { url: string; expires: number }>(),
   );
-  const asset = (id: string) => assets.find((a) => a.id === id);
+  const assetsById = useMemo(() => new Map(assets.map((a) => [a.id, a])), [assets]);
+  const asset = (id: string) => assetsById.get(id);
   const refreshVersion = useRef(0);
+  // The last /api/data body that was applied. When a poll returns exactly the same body and no
+  // media link had to be renewed, nothing is re-set, so the page does not re-render for no reason.
+  const lastPayload = useRef("");
   const refresh = useCallback(async () => {
     if (!session) return;
     const version = ++refreshVersion.current;
@@ -362,7 +432,8 @@ export default function Studio() {
         throw Error(
           "Could not refresh the studio. Check the connection and try again.",
         );
-      const data = await response.json();
+      const body = await response.text();
+      const data = JSON.parse(body);
       const results = [
         data.characters,
         data.assets,
@@ -401,6 +472,8 @@ export default function Studio() {
         accountRef.current !== session.user.id
       )
         return;
+      if (body === lastPayload.current && missing.length === 0) return;
+      lastPayload.current = body;
       setAssets(list.map((a) => ({ ...a, url: cache.get(a.id)?.url })));
       setCharacters(results[0] as Character[]);
       setGenerations(results[2] as Generation[]);
@@ -510,11 +583,14 @@ export default function Studio() {
   }, [session?.user.id]);
   useEffect(() => {
     void refresh();
+    // A hidden tab does not need fresh data; catch up as soon as it is shown again.
     const timer = setInterval(
-      () => void refresh(),
+      () => { if (!document.hidden) void refresh(); },
       profileJobId ? 3000 : 15000,
     );
-    return () => clearInterval(timer);
+    const onVisible = () => { if (!document.hidden) void refresh(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", onVisible); };
   }, [refresh, profileJobId]);
   useEffect(() => {
     if (tab !== "AI prompts" || !session) return;
@@ -539,7 +615,7 @@ export default function Studio() {
       }
     };
     void load();
-    const timer = setInterval(() => void load(), 15000);
+    const timer = setInterval(() => { if (!document.hidden) void load(); }, 15000);
     return () => {
       active = false;
       clearInterval(timer);
@@ -802,11 +878,13 @@ export default function Studio() {
         </a>
         <nav aria-label="Studio sections">
           {primaryTabs.map((t) => (
+            <Fragment key={t}>
+            {navHeadings[t] && <span className="nav-heading" aria-hidden="true">{navHeadings[t]}</span>}
             <a
               href={sectionPaths[t]}
+              title={tabHints[t]}
               aria-label={t === "Connections" ? "Settings" : t}
               aria-current={tab === t ? "page" : undefined}
-              key={t}
               className={tab === t ? "button nav active" : "button nav"}
               onClick={(e) => {
                 if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
@@ -823,6 +901,7 @@ export default function Studio() {
                   <i aria-label="Jobs active" />
                 )}
             </a>
+            </Fragment>
           ))}
         </nav>
         <div className="sidebar-bottom">
@@ -840,6 +919,16 @@ export default function Studio() {
           </div>
           <div className="header-actions">
             <span className="private">◈ Private studio</span>
+            <label className="nsfw-toggle" title="Show scenes you have flagged NSFW. Display preference only.">
+              <input
+                type="checkbox"
+                role="switch"
+                checked={nsfw}
+                onChange={(event) => toggleNsfw(event.target.checked)}
+              />
+              <span className="nsfw-track" aria-hidden="true" />
+              NSFW
+            </label>
             {session && (
               <button
                 className="text-button"
@@ -857,6 +946,11 @@ export default function Studio() {
             )}
           </div>
         </header>
+        {podIdleMinutes > 0 && (
+          <div className="notice" role="status">
+            Your GPU pod looks idle: nothing has been queued or running for {podIdleMinutes} minutes. If you are not about to queue more, stop it in RunPod to save credits.
+          </div>
+        )}
         {message && (
           <div className="notice" role="status">
             {message}
@@ -1217,6 +1311,21 @@ export default function Studio() {
               <div className="lora-list">{assets.filter((a) => a.kind === "lora" && a.name.toLowerCase().includes(search.toLowerCase())).map((a) => <article className="lora-card" key={a.id}>
                 <div className="lora-card-header"><div className="lora-icon" aria-hidden="true">✳</div><div className="lora-card-title"><h3>{a.name}</h3><small>{(a.size / 1024 ** 2).toFixed(1)} MB · safetensors</small></div><span className="lora-weight">{loraType(a) === "image" ? "Image" : "Video"} · {a.default_weight ?? 0.8} default</span></div>
                 <div className="lora-facts"><div><span>TRIGGER WORDS</span><p>{a.trigger_words || "None set"}</p></div><div><span>SOURCE</span><p>{a.source_url?.startsWith("https://") ? <a href={a.source_url} target="_blank" rel="noopener noreferrer">Open download link ↗</a> : "Not saved"}</p></div></div>
+                {loraAudit[a.id]?.mismatch && <p className="lora-warning" role="alert">
+                  This file was {loraAudit[a.id].evidence}, but it is set to <strong>{loraAudit[a.id].stored}</strong>, so it is applied to the wrong stage.{" "}
+                  <button type="button" className="text-button" disabled={busy} onClick={() => void action(async () => {
+                    const response = await fetch(`/api/loras/${encodeURIComponent(a.id)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ source_url: a.source_url || "", trigger_words: a.trigger_words || "", default_weight: a.default_weight ?? null, lora_type: loraAudit[a.id].detected }) });
+                    const result = await response.json();
+                    if (!response.ok) throw Error(result.error || "Could not change the LoRA type.");
+                    await refresh();
+                    await loadLoraAudit();
+                    setMessage(`Switched to ${loraAudit[a.id].detected}.`);
+                  })}>Switch to {loraAudit[a.id].detected}</button>
+                </p>}
+                {Boolean(loraAudit[a.id]?.captions?.count) && <details className="lora-captions"><summary>Training captions ({loraAudit[a.id].captions!.count})</summary>
+                  <p className="muted">Examples of how this LoRA's training images were described. Prompts worded like these usually trigger its style most reliably.</p>
+                  <ul>{loraAudit[a.id].captions!.samples.map((caption, index) => <li key={index}>{caption}</li>)}</ul>
+                </details>}
                 <details className="lora-edit"><summary>Edit details</summary><form key={`${a.id}:${a.source_url || ""}:${a.trigger_words || ""}:${a.default_weight}`} onSubmit={(event) => { event.preventDefault(); const values = new FormData(event.currentTarget); void action(async () => { const weight = String(values.get("default_weight") || "").trim(); const response = await fetch(`/api/loras/${encodeURIComponent(a.id)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: String(values.get("name") || "").trim(), source_url: String(values.get("source_url") || "").trim(), trigger_words: String(values.get("trigger_words") || ""), default_weight: weight === "" ? null : Number(weight), lora_type: String(values.get("lora_type") || "video") }) }); const result = await response.json(); if (!response.ok) throw Error(result.error || "Could not save LoRA details."); await refresh(); setMessage("LoRA details saved."); }); }}>
                   <label>Name<input name="name" maxLength={200} defaultValue={a.name} required /></label><label>Download link<input name="source_url" type="url" maxLength={8192} defaultValue={a.source_url || ""} placeholder="https://…" /></label><label>Trigger words <small>Optional · comma-separated</small><textarea name="trigger_words" rows={2} maxLength={2000} defaultValue={a.trigger_words || ""} placeholder="Leave empty if none are needed" /></label><label>For<select name="lora_type" defaultValue={loraType(a)}><option value="video">Video</option><option value="image">Image</option></select></label><label>Default weight <small>Used when newly selected</small><input name="default_weight" type="number" min={-2} max={2} step="0.05" defaultValue={a.default_weight ?? ""} placeholder="0.8" /></label><button type="submit" disabled={busy}>Save details</button></form></details>
                 <div className="lora-card-actions"><button className="text-button" type="button" onClick={() => void action(async () => { await downloadAsset(a.id); })}>Download file</button><button className="text-button lora-delete" type="button" disabled={busy} onClick={() => { if (!window.confirm(`Remove “${a.name}” from your LoRA library? A recovery copy will be kept on this server.`)) return; void action(async () => { const response = await fetch(`/api/loras/${encodeURIComponent(a.id)}`, { method: "DELETE" }); const result = await response.json(); if (!response.ok) throw Error(result.error || "Could not remove LoRA."); await refresh(); setMessage("LoRA removed. A recovery copy remains on this server."); }); }}>Remove</button></div>

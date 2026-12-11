@@ -5,7 +5,7 @@ import { loraFitsStage } from "@/lib/h3-image-lora.mjs";
 
 type LoraRow = { asset_id: string; stage: "still" | "video"; weight: number; bypassed: boolean };
 type LoraSettings = { loras: LoraRow[]; still_bypassed: boolean; video_bypassed: boolean };
-type Category = { id: string; name: string; prompt: string; lora_settings?: LoraSettings | null; location_id?: string };
+type Category = { id: string; name: string; prompt: string; mature?: boolean; lora_settings?: LoraSettings | null; location_id?: string };
 type SceneImage = { id: string; category_id: string; asset_id: string; trashed?: boolean };
 type Asset = { id: string; name: string; kind: string; default_weight?: number | null; lora_type?: string };
 
@@ -124,11 +124,15 @@ export default function SceneStudio() {
       <label>New scene category<input value={name} onChange={(event) => setName(event.target.value)} placeholder="Beach, city, studio…" required maxLength={100} /></label>
       <button disabled={busy}>Add category</button>
     </form>
+    <div className="profile-actions">
+      <button type="button" className="secondary" disabled={busy} title="Adds test scenes covering low light, fast motion, two people, tiny subjects, very long and unusual prompts" onClick={() => void update(async () => { const result = await json("/api/scene-library", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "seed_samples" }) }); setMessage(result.added ? `Added ${result.added} sample scenes. NSFW-flagged ones appear when the header toggle is on.` : "Sample scenes are already in your library."); }) }>Add sample test scenes</button>
+    </div>
     {message && <p role="status">{message}</p>}
     {!categories.length && <p className="lora-empty">Create a scene to collect reference images, directions and LoRAs.</p>}
     {categories.map((category) => <article className="scene-card" key={category.id}>
-      <div className="scene-card-heading"><div><span className="lora-eyebrow">SCENE</span><h3>{category.name}</h3></div><span className="scene-count">{images.filter((image) => image.category_id === category.id).length} images</span></div>
+      <div className="scene-card-heading"><div><span className="lora-eyebrow">SCENE</span><h3>{category.name}{category.mature && <span className="scene-count"> · NSFW</span>}</h3></div><span className="scene-count">{images.filter((image) => image.category_id === category.id).length} images</span></div>
       <details><summary>Manage scene</summary><form onSubmit={(event) => { event.preventDefault(); const next = String(new FormData(event.currentTarget).get("name") || ""); void update(async () => { await json("/api/scene-library", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "rename", categoryId: category.id, name: next }) }); }); }}><label>Scene name<input name="name" defaultValue={category.name} maxLength={100} required /></label><button className="secondary" disabled={busy}>Rename</button></form><button type="button" className="media-delete" disabled={busy} onClick={() => { if (window.confirm(`Delete “${category.name}”? Its images remain in the media library.`)) void update(async () => { await json("/api/scene-library", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "delete", categoryId: category.id }) }); }); }}>Delete scene</button></details>
+      <label className="scene-use"><input type="checkbox" checked={Boolean(category.mature)} disabled={busy} onChange={(event) => void update(async () => { await json("/api/scene-library", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "set_mature", categoryId: category.id, mature: event.target.checked }) }); })} /> NSFW (only listed while the header NSFW toggle is on)</label>
       <label>Default location (optional)<select value={category.location_id || ""} disabled={busy} onChange={(event) => void update(async () => { await json("/api/scene-library", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "set_location", categoryId: category.id, locationId: event.target.value }) }); })}><option value="">None: keep this scene's own background</option>{places.map((place) => <option key={place.id} value={place.id}>{place.name}</option>)}</select></label>
       <small>If set, Cinema puts this scene's pose in that location, unless the film or the shot chooses a different one. Manage places on the Locations tab.</small>
       <ScenePromptEditor key={category.id + category.prompt} category={category} imageUrl={(() => { const first = images.find((image) => image.category_id === category.id && !image.trashed); return first ? urls[first.asset_id] : undefined; })()} busy={busy} update={update} />

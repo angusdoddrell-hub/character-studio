@@ -32,6 +32,7 @@ export default function CinemaStudio({ userId, characters, initialCharacterId }:
   const [selected, setSelected] = useState(0);
   const [quality, setQuality] = useState<keyof typeof h3Resolutions>("good");
   const [studioLoras, setStudioLoras] = useState(true);
+  const [videoFinish, setVideoFinish] = useState(false);
   const [pending, setPending] = useState<Record<string, string[]>>({});
   const [applied, setApplied] = useState<string[]>([]);
   const [scenes, setScenes] = useState<Scene[]>([]);
@@ -99,6 +100,7 @@ export default function CinemaStudio({ userId, characters, initialCharacterId }:
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
     async function refresh() {
+      if (document.hidden) { if (active) timer = setTimeout(refresh, 3000); return; }
       try { const data = await request("/api/jobs?list=1"); if (active) setJobs((data.jobs as Job[]).filter((job) => job.payload?.cinema)); } catch { /* retry on the next tick */ }
       if (active) timer = setTimeout(refresh, 3000);
     }
@@ -227,7 +229,7 @@ export default function CinemaStudio({ userId, characters, initialCharacterId }:
   async function queue(framesFor: Shot[] | null) {
     setBusy(true); setError("");
     try {
-      const base = { character_id: characterId, brief: "", seconds: 5, quality, still_method: "swap", phone_finish: true, studio_loras: studioLoras, seed: Math.floor(Math.random() * 2147483646) };
+      const base = { character_id: characterId, brief: "", seconds: 5, quality, still_method: "swap", phone_finish: true, video_finish: videoFinish, studio_loras: studioLoras, seed: Math.floor(Math.random() * 2147483646) };
       const frames = framesFor !== null;
       const list = frames ? framesFor : shots;
       const job = await request("/api/jobs", { kind: "h3", payload: { ...base, cinema: { frames_only: frames, shots: list.map((shot) => wire(shot, !frames)) } } });
@@ -374,6 +376,7 @@ export default function CinemaStudio({ userId, characters, initialCharacterId }:
         </div>}
         {selectedShot.seconds > 10 && <p className={styles.note}>Shots longer than 10 seconds have not been tested on this model yet.</p>}
         <label className={styles.check}><input type="checkbox" checked={studioLoras} disabled={disabled} onChange={(event) => setStudioLoras(event.target.checked)} /> Apply studio LoRAs (such as realism) to every frame and video</label>
+        <label className={styles.check}><input type="checkbox" checked={videoFinish} disabled={disabled} onChange={(event) => setVideoFinish(event.target.checked)} /> Phone-video finish (handheld sway, soft focus, muted colour, grain) on every clip</label>
         <button type="button" className="secondary" disabled={shots.length <= 1 || disabled} onClick={() => { setShots((items) => items.filter((shot) => shot.key !== selectedShot.key)); setSelected(Math.max(0, selected - 1)); }}>Remove this shot</button>
       </details>
       </div>

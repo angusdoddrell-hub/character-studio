@@ -8,6 +8,7 @@ import MediaPicker from "./media-picker";
 import { h3Resolutions } from "@/lib/h3-resolution.mjs";
 import { loraFitsStage } from "@/lib/h3-image-lora.mjs";
 import { activeLoras } from "@/lib/h3-loras.mjs";
+import { parseWeights, planLookTest, lookTestRenders } from "@/lib/look-test.mjs";
 import { chooseReferenceViews } from "@/lib/reference-views.mjs";
 import styles from "./h3-studio.module.css";
 
@@ -48,6 +49,7 @@ type Shot = {
   still_quality?: "fast" | "full";
   still_method?: "swap" | "replacement" | "original";
   phone_finish?: boolean;
+  video_finish?: boolean;
   comparison?: { group: string; variant: "clean" | "selected" };
   loras: { stage: string; asset_id: string; weight: number }[];
 };
@@ -186,6 +188,7 @@ export default function H3Studio({ initialCharacterId, characters, loras, userId
   const [audioDirection, setAudioDirection] = useState("");
   const [suggestingChange, setSuggestingChange] = useState(false);
   const [phoneFinish, setPhoneFinish] = useState(true);
+  const [videoFinish, setVideoFinish] = useState(false);
   const [lastChange, setLastChange] = useState("");
   const [quality, setQuality] = useState<Resolution>("high");
   const [stillResolution, setStillResolution] = useState<Resolution | "match">("match");
@@ -207,6 +210,9 @@ export default function H3Studio({ initialCharacterId, characters, loras, userId
   const [suggesting, setSuggesting] = useState(false);
   const [suggestingAudio, setSuggestingAudio] = useState(false);
   const [loraRows, setLoraRows] = useState<LoraRow[]>([]);
+  const [batchWeights, setBatchWeights] = useState("0.4, 0.6, 0.8, 1.0");
+  const [batchScenes, setBatchScenes] = useState<string[]>([]);
+  const [batchStatus, setBatchStatus] = useState("");
   const [bypass, setBypass] = useState({ still: true, video: false });
   const [longScene, setLongScene] = useState(false);
   const cinema = cinemaOnly;
@@ -309,6 +315,7 @@ export default function H3Studio({ initialCharacterId, characters, loras, userId
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
     async function refresh() {
+      if (document.hidden) { if (active) timer = setTimeout(refresh, 2500); return; }
       try {
         const revision = queueRevision.current;
         const { jobs: current } = await request("/api/jobs?list=1");
@@ -351,6 +358,7 @@ export default function H3Studio({ initialCharacterId, characters, loras, userId
       still_only: action === "still" || action === "compare", still_quality: action === "compare" ? "full" : stillQuality,
       still_method: cinema ? "original" : stillMethod,
       phone_finish: !cinema && stillMethod === "swap" && phoneFinish,
+      video_finish: !cinema && videoFinish,
       use_identity_details: useIdentityDetails,
       compare_stills: action === "compare", first_frame_id: !cinema && action === "auto" && firstFrameId ? firstFrameId : undefined,
       auto_caption: captionOutput,
@@ -439,6 +447,53 @@ export default function H3Studio({ initialCharacterId, characters, loras, userId
       setCinemaShots((items) => items.map((item, i) => i === index ? { ...item, direction: result.suggestion.slice(0, 800) } : item));
     } catch (e) { setError((e as Error).message); }
     finally { setSuggestingShot(null); }
+  }
+
+  // Queues a whole look test in one click: for each chosen scene, one comparison (clean vs. with
+  // the LoRA at the first weight) and then one first frame per remaining weight. Seed, scene image,
+  // references and every other setting are identical, so the weight is the only thing that changes,
+  // and the clean baseline is rendered once per scene instead of once per weight.
+  async function queueLookTest() {
+    setError("");
+    setBatchStatus("");
+    const row = loraRows.find((item) => item.stage === "still" && item.asset_id && !item.bypassed);
+    if (!character) return setError("Choose a character first.");
+    if (!row) return setError("Add an opening-frame LoRA row first. Its weight is the one the test varies.");
+    let steps;
+    try {
+      const sharedSeed = seed === "" ? Math.floor(Math.random() * 2147483646) : Number(seed);
+      const others = activeLoras(loraRows, { still: false, video: true }).filter((item: { stage: string }) => item.stage === "still");
+      steps = planLookTest({ sceneIds: batchScenes, weights: parseWeights(batchWeights), assetId: row.asset_id, others, seed: sharedSeed });
+    } catch (e) {
+      return setError((e as Error).message);
+    }
+    const total = lookTestRenders(steps);
+    if (!window.confirm(`This queues ${total} first-frame renders on the pod (one clean baseline per scene, then one per weight). Continue?`)) return;
+    setBusy(true);
+    let queued = 0;
+    try {
+      for (const step of steps) {
+        const payload = {
+          character_id: character.id, category_id: step.scene, brief, quality,
+          still_resolution: stillResolution === "match" ? undefined : stillResolution, seconds: Number(seconds),
+          reference_limit: referenceLimit, reference_mode: referenceMode, reference_ids: validManual.length ? validManual : undefined, seed: step.seed,
+          still_only: true, still_quality: "full" as const, still_method: "swap" as const, phone_finish: phoneFinish, video_finish: false,
+          use_identity_details: useIdentityDetails, compare_stills: step.compare, auto_caption: false, caption_provider: captionProvider, audio_direction: "",
+          loras: step.loras,
+        };
+        const result = await request("/api/jobs", { kind: "h3", payload });
+        const nextJobs: Job[] = Array.isArray(result.jobs) ? result.jobs : [result];
+        queued += nextJobs.length;
+        queueRevision.current++;
+        setJobs((items) => [...nextJobs, ...items.filter((item) => !nextJobs.some((next) => item.id === next.id))]);
+        setBatchStatus(`Queued ${queued} of ${total} renders…`);
+      }
+      setBatchStatus(`Queued ${queued} renders on seed ${steps[0].seed}. Stop the pod when they finish.`);
+    } catch (e) {
+      setError(`${(e as Error).message} (${queued} of ${total} renders were queued before this stopped.)`);
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function queue(payload: object) {
@@ -549,6 +604,7 @@ export default function H3Studio({ initialCharacterId, characters, loras, userId
           <label>Seed (optional)<input type="number" min={0} max={2147483646} step={1} value={seed} onChange={(event) => setSeed(event.target.value)} placeholder="Random" /></label>
           {!cinema && <label>First-frame workflow<select value={stillMethod} onChange={(event) => setStillMethod(event.target.value as "swap" | "replacement" | "original")}><option value="swap">H3 Image character swap · recommended</option><option value="replacement">Character replacement · experimental</option><option value="original">Original Ref2VA</option></select></label>}
           {!cinema && stillMethod === "swap" && <label><input type="checkbox" checked={phoneFinish} onChange={(event) => setPhoneFinish(event.target.checked)} /> Phone finish (soft focus, light grain, muted colour) on the first frame</label>}
+          {!cinema && <label><input type="checkbox" checked={videoFinish} onChange={(event) => setVideoFinish(event.target.checked)} /> Phone-video finish (handheld sway, soft focus, muted colour, grain) on the finished clip</label>}
           {!cinema && stillMethod === "original" && <label>First-frame quality<select value={stillQuality} onChange={(event) => setStillQuality(event.target.value as "fast" | "full")}><option value="full">Full · 20 steps</option><option value="fast">Fast draft · 8 steps</option></select></label>}
           </div>
           {refChoice.missing.length > 0 && <small>Missing views: {refChoice.missing.join(", ")}. The original reference will be used as a fallback.</small>}
@@ -640,6 +696,16 @@ export default function H3Studio({ initialCharacterId, characters, loras, userId
         </div>
         <small className={styles.queueNote}>Jobs keep their settings and run one at a time.{!cinema && longScene && " Queue first frame makes a single preview; Queue long scene starts all segments."}</small>
         {!cinema && <p className={styles.previewNote}>Comparison queues two 20-step frames with the same seed, references and scene. One uses your selected still LoRAs; the other uses none. This uses GPU time for both.</p>}
+        {!cinema && stillMethod === "swap" && <details className="lora-edit"><summary>Look test batch (several scenes and weights in one click)</summary>
+          <p className={styles.previewNote}>Varies the weight of your first opening-frame LoRA row across the scenes you tick. Everything else, including the seed, stays the same, so the weight is the only difference. Each scene also renders one clean baseline. Stop the pod when the batch finishes.</p>
+          <label>Weights<input value={batchWeights} onChange={(event) => setBatchWeights(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); }} placeholder="0.4, 0.6, 0.8, 1.0" /></label>
+          <fieldset><legend>Scenes (up to 6)</legend>
+            {scenes.length === 0 && <small>Add scenes in the Scene library first (Add sample test scenes).</small>}
+            <div style={{ maxHeight: 180, overflowY: "auto" }}>{scenes.map((scene) => <label key={scene.id} className={styles.check}><input type="checkbox" checked={batchScenes.includes(scene.id)} onChange={(event) => setBatchScenes((ids) => event.target.checked ? [...ids, scene.id] : ids.filter((id) => id !== scene.id))} /> {scene.name}</label>)}</div>
+          </fieldset>
+          <button type="button" className="secondary" disabled={disabled || !character || !batchScenes.length} onClick={() => void queueLookTest()}>Queue look test</button>
+          {batchStatus && <p role="status">{batchStatus}</p>}
+        </details>}
         {error && <p className={styles.problem} role="alert">{error}</p>}
       </form>
       <div className={styles.monitor}>
