@@ -431,3 +431,40 @@ export async function phoneFinish(source, destination) {
   await exec("ffmpeg", ["-y", "-v", "error", "-protocol_whitelist", "file,pipe", "-i", source, "-frames:v", "1",
     "-filter_complex", filter, "-map", "[out]", destination], { timeout: 60000 });
 }
+
+// Handheld-phone finish for a finished video: a slight zoom, a small wander in
+// position and roll made from several unrelated sine waves (so it never loops
+// cleanly), a touch of softness, muted colour and fine sensor grain.
+// Pure so it can be tested without ffmpeg.
+export function videoPhoneFinishFilter({ width, height, zoom = 1.06, sway = 0.006, roll = 0.004, grain = 6, phase = 0 } = {}) {
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 64 || height < 64) throw Error("Video size is required.");
+  const even = (value) => Math.max(2, Math.ceil(value / 2) * 2);
+  const scaledW = even(width * zoom), scaledH = even(height * zoom);
+  // Never let the wander exceed the zoom margin, or black edges would show.
+  const margin = Math.min((scaledW - width) / 2, (scaledH - height) / 2);
+  const amplitude = Math.min(width * sway, margin / 2.0);
+  const wobble = (a, b, c) => `(sin(${a}*(t+${phase}))+0.6*sin(${b}*(t+${phase})+1)+0.3*sin(${c}*(t+${phase})+2))`;
+  return [
+    `scale=${scaledW}:${scaledH}:flags=bicubic`,
+    `rotate=a='${roll}*(sin(1.3*(t+${phase}))+0.5*sin(3.1*(t+${phase})+1.2)+0.25*sin(7.7*(t+${phase})+2.4))':ow=iw:oh=ih:c=black`,
+    `crop=${width}:${height}:x='(iw-${width})/2+${amplitude.toFixed(2)}*${wobble(2.1, 5.3, 11.7)}':y='(ih-${height})/2+${amplitude.toFixed(2)}*${wobble(1.7, 4.9, 13.1)}'`,
+    "gblur=sigma=0.6",
+    "eq=contrast=0.95:saturation=0.9:gamma=1.02",
+    `noise=alls=${grain}:allf=t+u`,
+  ].join(",");
+}
+
+export async function videoPhoneFinish(source, destination, options = {}) {
+  const info = await probe(source);
+  const stream = info.streams.find((item) => item.codec_type === "video");
+  if (!stream) throw Error("Phone finish source has no video stream.");
+  const { width, height } = displayDimensions(stream);
+  const hasAudio = info.streams.some((item) => item.codec_type === "audio");
+  await exec("ffmpeg", [
+    "-nostdin", "-y", "-v", "error", "-i", source,
+    "-vf", videoPhoneFinishFilter({ width, height, ...options }),
+    "-map", "0:v:0", ...(hasAudio ? ["-map", "0:a:0", "-c:a", "copy"] : ["-an"]),
+    "-c:v", "libx264", "-preset", "medium", "-crf", "17", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+    destination,
+  ], { timeout: 10 * 60 * 1000 });
+}

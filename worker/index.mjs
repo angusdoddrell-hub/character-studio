@@ -38,6 +38,7 @@ import {
   joinH3Segments,
   cropToAspect,
   phoneFinish,
+  videoPhoneFinish,
 } from "./media.mjs";
 import { resolveH3Models } from "./h3-models.mjs";
 import { resolveH3ImageModels, swapPrompt, swapMegapixels, buildH3ImageSwapWorkflow, isH3ImageLora, loraType, generatePrompt, openingMoment, generateSize, buildH3ImageGenerateWorkflow } from "./h3-image-swap.mjs";
@@ -732,15 +733,28 @@ async function renderH3(job, dir, override, segment) {
     } else {
       const output = path.join(dir, "h3.mp4");
       let captioned = false;
+      // Optional handheld-phone finish; it runs before captioning so the caption stays crisp.
+      let source = raw;
+      if (p.video_finish) {
+        patch(job, { stage: "Applying the phone-video finish" });
+        try {
+          source = path.join(dir, "h3-phone.mp4");
+          await videoPhoneFinish(raw, source, { phase: ((p.seed || 0) % 997) / 7 });
+        } catch (error) {
+          console.error("Phone-video finish failed", job.id, error.message);
+          source = raw;
+          patch(job, { result: { ...job.result, finish_notice: `The video was saved without the phone finish: ${String(error.message).slice(0, 180)}` } });
+        }
+      }
       if (p.auto_caption) {
         patch(job, { stage: "Adding an AI caption" });
         try {
-          const image = await videoCaptionSample(raw, path.join(dir, "caption-sample.jpg"));
+          const image = await videoCaptionSample(source, path.join(dir, "caption-sample.jpg"));
           const { caption, provider } = await writeCaption({
             provider: p.caption_provider || "auto",
             userId: job.user_id, jobId: job.id, description: p.brief, image,
           });
-          await encodeH3Video(raw, output, p.seconds, caption);
+          await encodeH3Video(source, output, p.seconds, caption);
           captioned = true;
           patch(job, { result: { ...job.result, caption_notice: `Caption added by ${provider}.` } });
         } catch (error) {
@@ -749,7 +763,7 @@ async function renderH3(job, dir, override, segment) {
         }
       }
       patch(job, { stage: "Encoding and saving the video" });
-      if (!captioned) await encodeH3Video(raw, output, p.seconds);
+      if (!captioned) await encodeH3Video(source, output, p.seconds);
       const asset = await storeAsset(job, output, "video", character.name + (segment ? ` segment ${segment.index + 1}.mp4` : " H3 video.mp4"), segment?.asset_id || job.id);
       if (segment) return { asset, prompts, frameId };
       insert("generations", { id: job.id, user_id: job.user_id, character_id: character.id, job_id: job.id,
