@@ -35,13 +35,15 @@ test("remote readiness only advertises engines with their required model files",
   assert.deepEqual(installedEngines(info, ["animate", "remix"]), ["remix"]);
   assert.deepEqual(installedEngines({}, ["animate", "remix"]), []);
 });
-test("quick-test GPU worker exposes only the installed engine", () => {
+test("a GPU worker claims only GPU job kinds and advertises no engine until the pod proves it", () => {
   const c = workerConfig({ WORKER_ROLE: "gpu", MODEL_PRESET: "animate" });
-  assert.deepEqual(c.kinds, ["render"]);
-  assert.deepEqual(c.engines, ["animate"]);
+  assert.deepEqual(c.kinds, ["h3", "enhance", "image_edit"]);
+  assert.deepEqual(c.engines, []); // engines are added at runtime, only once the pod's models are verified
 });
-test("full preset retains both video engines and invalid roles fail closed", () => {
-  assert.deepEqual(workerConfig({}).engines, ["animate", "remix"]);
+test("the all-in-one worker claims both CPU and GPU kinds and invalid settings fail closed", () => {
+  const c = workerConfig({});
+  assert.deepEqual(c.kinds, ["import", "profile", "video_caption", "h3", "enhance", "image_edit"]);
+  assert.deepEqual(c.engines, []);
   assert.throws(() => workerConfig({ MODEL_PRESET: "typo" }));
   assert.throws(() => workerConfig({ WORKER_ROLE: "typo" }));
 });

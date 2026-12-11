@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
 import { clipPlan, dimensions } from "../worker/presets.mjs";
 import { buildWorkflow, validateGraph, MODELS } from "../worker/workflows.mjs";
 import { displayDimensions } from "../worker/media.mjs";
@@ -15,6 +16,8 @@ const input = {
   output: "studio/result",
 };
 test("quality workflows and downloaded graphs keep relighting separate from speed distillation", async () => {
+  // The downloadable graphs are generated files (git-ignored), so build them here instead of assuming they exist.
+  execFileSync(process.execPath, ["scripts/export-workflows.mjs"], { cwd: new URL("..", import.meta.url), stdio: "ignore" });
   for (const recipe of workflows) {
     const stack = defaultStack(recipe.id);
     const preview = previewWorkflow(recipe, stack);
